@@ -87,7 +87,7 @@ export function change(a: Uint8Array, b: Uint8Array, t: number): Frame {
 /** Every frame read, at the footage's own rate. Kept five times a second (the busiest frame of each fifth),
  *  plus the exact time of every whole-picture change: a cut, a new page, a window opening. */
 export async function activity(file: string): Promise<{ frames: Frame[]; changes: number[]; measured: number }> {
-  const child = spawn(FFMPEG, ['-v', 'error', '-i', file, '-an', '-vf', `scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-']);
+  const child = spawn(FFMPEG, ['-v', 'error', '-i', file, '-an', '-vf', `scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], { windowsHide: true });
   const rate = await frameRate(file);
   const frames: Frame[] = [], changes: number[] = [];
   let buf = Buffer.alloc(0), prev: Uint8Array | null = null, i = 0, bucket: Frame | null = null;
