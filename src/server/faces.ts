@@ -60,10 +60,9 @@ async function fileHash(file: string) {
   return hash.digest('hex');
 }
 
-let preparing: Promise<{ ort: Ort; model: string }> | undefined;
-/** The runtime and the model, installed and downloaded on first use. */
-export function prepare(): Promise<{ ort: Ort; model: string }> {
-  return (preparing ??= (async () => {
+let loading: Promise<Ort> | undefined;
+export function cpuRuntime(): Promise<Ort> {
+  return (loading ??= (async () => {
     let ort = loadRuntime();
     if (!ort) {
       const dir = runtimeDir();
@@ -72,8 +71,17 @@ export function prepare(): Promise<{ ort: Ort; model: string }> {
       // Its install script only fetches optional CUDA files; the CPU builds are inside the package.
       await npm(['install', `${RUNTIME.name}@${RUNTIME.version}`, '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--loglevel=error'], dir);
       ort = loadRuntime();
-      if (!ort) throw new Error(`the face finder's runtime (${RUNTIME.name}) installed but does not load on ${process.platform}-${process.arch}`);
+      if (!ort) throw new Error(`the inference runtime (${RUNTIME.name}) installed but does not load on ${process.platform}-${process.arch}`);
     }
+    return ort;
+  })().catch(e => { loading = undefined; throw e; }));
+}
+
+let preparing: Promise<{ ort: Ort; model: string }> | undefined;
+/** The runtime and the model, installed and downloaded on first use. */
+export function prepare(): Promise<{ ort: Ort; model: string }> {
+  return (preparing ??= (async () => {
+    const ort = await cpuRuntime();
     const model = modelPath();
     if (!existsSync(model) || (await fileHash(model)) !== MODEL.sha256) {
       await mkdir(dirname(model), { recursive: true });

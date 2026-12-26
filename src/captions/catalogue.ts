@@ -19,6 +19,7 @@ export const FONT_CHOICES: [string, string][] = [['', 'Style’s font'], ['sans7
 /** [what it looks like, when to use it] */
 export const ABOUT: Record<string, [string, string]> = {
   'style-2': ['Small close-set white words; a marked word turns large and heavy', 'Confident talking head, advice, founder and business videos'],
+  'field-wide': ['Small close-set words over one very wide, heavy key word, each arriving as it is said', 'Field Notes: everyday key lines under a moving camera'],
   'neon-serif': ['Small white words around one italic serif word in a glowing lime gradient, each arriving as it is said', 'Editor’s Cut: everyday key lines'],
   'neon-select': ['Neon serif inside a design-tool selection: guides run off the frame, handles at the corners, the frame darkens below', 'Editor’s Cut: the word that names or defines the topic'],
   'neon-number': ['A heavy italic number in glowing lime that counts up to the value said, with small words around it', 'Editor’s Cut: any number, price, count or result the speaker says'],

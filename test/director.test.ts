@@ -52,3 +52,26 @@ test('graphics are written as editable clips', () => {
   assert.match(html, /class="clip" data-added="" data-scene="" data-start="1" data-duration="2"/);
   assert.match(html, /&lt;40%/);
 });
+
+test('specific coverage wins over an earlier partial match and unrelated footage stays out', () => {
+  const found = match(shots('Intro', 'Coffee beans today', 'We grind coffee beans', 'Break', 'We have a new plan'),
+    ['grind-coffee-beans.mov', { file: 'other.mov', shows: 'new laptop' }]);
+  assert.deepEqual(found.map(p => [p.file, p.at]), [['grind-coffee-beans.mov', 6.3]]);
+});
+
+test('frame evidence matches unnamed media, favors repeated sightings and keeps source time', () => {
+  const frame = (at: number, labels: string) => ({ at, labels, text: '', related: '' });
+  const found = match(shots('Welcome', 'Use a microphone'), [
+    { file: '001.mp4', frames: [frame(0,'microphone')] },
+    { file: '002.mp4', frames: [frame(0,'desk'), frame(9,'microphone'), frame(12,'microphone')] },
+  ]);
+  assert.deepEqual(found.map(p => [p.file, p.sourceAt, p.word]), [['002.mp4', 9, 'microphone']]);
+});
+
+test('semantic neighbors and multi-word screen text can match without a filename hint', () => {
+  const frames = [{ at: 4, labels: 'automobile', related: 'car', text: 'monthly revenue' }];
+  const items = [{ file: '001.mp4', frames }];
+  assert.equal(match(shots('Intro', 'A car'), items).length, 1);
+  assert.equal(match(shots('Intro', 'Monthly revenue'), items).length, 1);
+  assert.equal(match(shots('Intro', 'Monthly rent'), items).length, 0);
+});

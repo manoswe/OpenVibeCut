@@ -23,7 +23,7 @@ const ENGINE = join(dirname(fileURLToPath(import.meta.url)), '../captions/styles
 async function prepare(root: string, index: string) {
   await mkdir(join(root, 'assets/fonts'), { recursive: true });
   for (const f of RVCAP.files) {
-    const from = dependency(`${f.pkg === 'inter' ? '@fontsource-variable/inter' : `@fontsource/${f.pkg}`}/files/${f.file}`);
+    const from = dependency(`${f.pkg === 'inter' || f.pkg === 'archivo' ? `@fontsource-variable/${f.pkg}` : `@fontsource/${f.pkg}`}/files/${f.file}`);
     await copyFile(from, join(root, 'assets/fonts', f.file), 1).catch((e) => { if (e.code !== 'EEXIST') throw e; });
   }
   await copyFile(join(STARTER, 'gsap.min.js'), join(root, 'assets/gsap.min.js'), 1).catch(() => {});

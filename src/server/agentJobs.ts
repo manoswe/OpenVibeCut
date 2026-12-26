@@ -114,7 +114,8 @@ const steps = (root: string): Record<Pass, string> => ({
   motion: `**Motion graphics and cutaways.** Write production/beats.md first: for every sentence, what the viewer sees.
    The style document, or the person's own words when there is no style, decides what the graphics look like. Design them in compositions/motion.html: that is the craft of this pass.
    Graphics are pictures, cards, charts and shapes. Spoken words and headlines belong to captions, not here.
-   How much to add comes from the content, never from a quota or from what another video had. A number, list, product, place or comparison earns a graphic;
+   How much to add comes from the content, never from a quota or from what another video had. Inspect the adjacent lines and actual frames. Prefer a clean cut to the exact action, detail or result being explained. Enter on the reveal, hold until readable, return for the reaction. Skip generic associations and repeated coverage.
+   Draw only to clarify a relationship the footage cannot show. Use one focal point, consistent margins, restrained typography and one accent. Avoid decorative cards, floating icons, gradients, bounce and routine whooshes unless explicitly requested;
    a feeling, an opinion or a turn in a story stays on the person. Their own footage and screenshots come before anything you draw.
    Phones, laptops, app windows, cards and charts must look like a paid editor made them: read ${quoted(MOCKUPS)} before drawing any, and build on its kit.
    There are also ready effects (${rv(`effects ${quoted(root)}`)}). They are optional: use one where it does a moment better than your own graphic would. A video with none is fine.

@@ -1,4 +1,5 @@
 // The free fonts the caption styles are drawn in, so previews in the app match the video.
+import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource/anton/latin-400.css';
 import '@fontsource/boogaloo/latin-400.css';
 import '@fontsource/caveat/latin-600.css';

@@ -12,6 +12,7 @@
     pen: ['Caveat', 600], hand: ['Caveat', 700], brush: ['"Caveat Brush"', 400], marker: ['"Gochi Hand"', 400], chalk: ['Boogaloo', 400],
     script: ['"Playlist Script", Playlist, Damion', 400], horror: ['Aftersick, "Aftersick DEMO", "Permanent Marker"', 400], fat: ['Knewave', 400],
     ivy: ['"IvyPresto Display", "Ivy Presto Display", "Instrument Serif"', 400, true], switzer: ['Switzer, "Inter Variable"', 500],
+    field600: ['"Archivo Variable"', 600], field850: ['"Archivo Variable"', '850 expanded'],
     shadows: ['"Shadows Into Light"', 400], tempting: ['Tempting, Damion', 400], mea: ['"Mea Culpa"', 400],
     druk: ['"Druk Wide Bold", "Druk Wide", "Druk Wide Trial", Anton', 700], helvetica: ['"Helvetica Neue", Helvetica, Arial', 400], helveticaMedium: ['"Helvetica Neue", Helvetica, Arial', 500], helveticaBold: ['"Helvetica Neue", Helvetica, Arial', 700],
   };
@@ -23,6 +24,7 @@
     {"id":"select-box","name":"Text select","lines":[{"font":"select","x":299.8,"y":204.3,"w":362.2,"h":72.5,"sample":"Highlight","fill":"#ffffff","ls":-0.045,"in":"type","k":0.958}],"box":{"kind":"select","at":[111,117,378,100],"colour":"#0018ee","handle":"#00c4ff"}},
     {"id":"red-alert","name":"Red alert","lines":[{"font":"cond","x":299.4,"y":166.5,"w":378.0,"h":80.9,"sample":"DON'T LOSE","fill":{"h":["#d60f17","#ee4a4e","#d60f17"]},"skew":0.2,"rim":1,"glow":["#ff2a2a",14],"in":"fromLeft","k":0.994},{"font":"cond","x":298.3,"y":253.7,"w":350.7,"h":79.8,"sample":"THIS VIDEO","fill":"#ffffff","glow":["#ffffff",16],"in":"fromRight","k":0.976}]},
     {"id":"green-grow","name":"Green grow","lines":[{"font":"geo300","x":299.5,"y":128.7,"w":214.2,"h":23.1,"sample":"GROW YOUR","fill":"#ffffff","in":"arc","k":0.989},{"font":"cond","x":298.4,"y":227.4,"w":365.4,"h":91.4,"sample":"BUSINESS","fill":{"v":["#22ff00","#22e800","#0a7a00"]},"skew":0.2,"rim":1,"shine":1,"in":"spread","k":0.998}]},
+    {"id":"field-wide","name":"Field wide","voice":1,"lines":[{"font":"field600","x":300,"y":152,"h":19,"sample":"think about what it","fill":"#fff8ee","ls":-0.03,"shade":"rgba(0,0,0,.55)","in":"wordRise"},{"font":"field850","x":300,"y":200,"h":36,"sample":"actually","fill":"#fff8ee","ls":-0.045,"shade":"rgba(0,0,0,.4)","in":"wordRise"},{"font":"field600","x":300,"y":230,"h":19,"sample":"costs you","fill":"#fff8ee","ls":-0.03,"shade":"rgba(0,0,0,.55)","in":"wordRise"}],"own":true},
     {"id":"neon-serif","name":"Neon serif","voice":1,"lines":[{"font":"sans500","x":300,"y":146,"h":17,"sample":"I think the most","fill":"#ffffff","ls":-0.03,"shade":"rgba(0,0,0,.35)","anchor":"start","ax":0.1,"in":"wordRise"},{"font":"serif","x":300,"y":200,"h":50,"sample":"powerful","fill":{"v":["#eef79a","#d8fc44","#aefc1c"]},"bold":2.2,"glow":["#9cff1a",11],"in":"focus"},{"font":"sans500","x":300,"y":222,"h":15,"sample":"Purpose","fill":"#ffffff","ls":-0.03,"shade":"rgba(0,0,0,.35)","anchor":"end","ax":-0.12,"in":"wordRise"}],"own":true},
     {"id":"neon-select","name":"Neon serif, selected","voice":1,"box":{"kind":"selection","colour":"rgba(156,255,90,.55)","handle":"#ffffff"},"lines":[{"font":"sans500","x":300,"y":146,"h":17,"sample":"I think the most","fill":"#ffffff","ls":-0.03,"shade":"rgba(0,0,0,.35)","anchor":"start","ax":0.1,"in":"wordRise"},{"font":"serif","x":300,"y":200,"h":50,"sample":"powerful","fill":{"v":["#eef79a","#d8fc44","#aefc1c"]},"bold":2.2,"glow":["#9cff1a",11],"in":"focus"},{"font":"sans500","x":300,"y":222,"h":15,"sample":"Purpose","fill":"#ffffff","ls":-0.03,"shade":"rgba(0,0,0,.35)","anchor":"end","ax":-0.12,"in":"wordRise"}],"own":true},
     {"id":"neon-number","name":"Neon number","voice":1,"lines":[{"font":"sans500","x":300,"y":150,"h":17,"sample":"and it can get","fill":"#ffffff","ls":-0.03,"shade":"rgba(0,0,0,.35)","in":"wordRise"},{"font":"sans900i","x":300,"y":200,"h":40,"sample":"$10,000","fill":{"v":["#eef79a","#d8fc44","#aefc1c"]},"ls":-0.03,"glow":["#9cff1a",12],"count":1,"in":"focus"},{"font":"sans500","x":300,"y":226,"h":16,"sample":"for millions of people","fill":"#ffffff","ls":-0.03,"shade":"rgba(0,0,0,.35)","in":"wordRise"}],"own":true},
@@ -550,9 +552,9 @@
     ['Poppins', 'poppins', 800], ['Poppins', 'poppins', 800, 'italic'], ['Outfit', 'outfit', 300], ['Outfit', 'outfit', 400], ['Outfit', 'outfit', 600], ['Outfit', 'outfit', 700],
     ['Instrument Serif', 'instrument-serif', 400, 'italic'], ['Playfair Display', 'playfair-display', 500, 'italic'], ['Caveat', 'caveat', 600], ['Caveat', 'caveat', 700], ['Caveat Brush', 'caveat-brush', 400], ['Gochi Hand', 'gochi-hand', 400],
     ['Damion', 'damion', 400], ['Permanent Marker', 'permanent-marker', 400], ['Knewave', 'knewave', 400], ['Shadows Into Light', 'shadows-into-light', 400], ['Mea Culpa', 'mea-culpa', 400], ['Boogaloo', 'boogaloo', 400], ['Onest', 'onest', 700],
-    ['Inter Variable', 'inter', '100 900'],
+    ['Inter Variable', 'inter', '100 900'], ['Archivo Variable', 'archivo', '100 900'],
     ['Instrument Serif', 'instrument-serif', 400], ['Roboto Condensed', 'roboto-condensed', 500], ['Roboto Condensed', 'roboto-condensed', 700],
-  ].map(([family, pkg, weight, style = 'normal']) => ({ family, weight: String(weight), style, pkg, file: pkg === 'inter' ? 'inter-latin-wght-normal.woff2' : `${pkg}-latin-${weight}-${style}.woff2` }));
+  ].map(([family, pkg, weight, style = 'normal']) => ({ family, weight: String(weight), style, pkg, ...(pkg === 'archivo' && { stretch: '62% 125%' }), file: pkg === 'archivo' ? 'archivo-latin-wdth-normal.woff2' : pkg === 'inter' ? 'inter-latin-wght-normal.woff2' : `${pkg}-latin-${weight}-${style}.woff2` }));
 
   /** Runs the captions of a video on its clock: each clip's words are drawn in its own style on one canvas. */
   function mount(id, duration) {
@@ -595,7 +597,7 @@
   /** In a video, the fonts sit beside this file and are fetched before the first frame is taken. */
   function loadFonts(folder) {
     for (const f of FILES) {
-      const face = new FontFace(f.family, `url(${folder}/${f.file})`, { weight: f.weight, style: f.style });
+      const face = new FontFace(f.family, `url(${folder}/${f.file})`, { weight: f.weight, style: f.style, ...(f.stretch && { stretch: f.stretch }) });
       document.fonts.add(face);
       face.load().catch(() => {});
     }

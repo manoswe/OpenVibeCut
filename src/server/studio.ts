@@ -1,3 +1,5 @@
+import { titles, subtitles, writeMattes } from './titles.ts';
+import { timelineXml } from './interchange.ts';
 import * as sponsors from './sponsors.ts';
 import { titleOf } from './title.ts';
 import { spawn } from 'node:child_process';
@@ -489,6 +491,23 @@ export async function openStudio(directory: string, reference?: string, hosted =
     if (path === '/') return page(req, res);
     if (path === '/api/sponsors') return sponsors.handle(res, json);
     if (path.startsWith('/assets/') || path === '/hf-runtime.js') return assets(req, res, path);
+    if (path === '/api/captions.srt' || path === '/api/timeline.xml' || path === '/api/timeline.fcpxml') {
+      const page = await readFile(join(root, 'index.html'), 'utf8');
+      const main = comp.readRoot(page);
+      const active = new Set([...page.matchAll(/data-composition-src=["'](?:\.\/)?([^"']+)["']/g)].map(m => m[1]));
+      const panels = await Promise.all((await files()).filter(file => active.has(file)).map(async file =>
+        comp.parse(await readFile(join(root, file), 'utf8'), true)));
+      const overlays = titles(panels, main);
+      if (path === '/api/captions.srt') {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="captions.srt"' });
+        return res.end(subtitles(overlays));
+      }
+      const fps = Number(url.searchParams.get('fps'));
+      await writeMattes(root, overlays, main.width, main.height);
+      const xml = timelineXml(root, main, panels.flatMap(p => p.clips), [24, 30, 60].includes(fps) ? fps : 30, path.endsWith('.fcpxml'), overlays);
+      res.writeHead(200, { 'Content-Type': 'application/xml', 'Content-Disposition': `attachment; filename="${basename(path)}"` });
+      return res.end(xml);
+    }
     if (path === '/api/model') {
       const main = comp.readRoot(await readFile(join(root, 'index.html'), 'utf8'));
       const panels = await Promise.all((await files()).map(async (file) => ({ file, name: file.split('/')[1].replace('.html', ''), ...comp.parse(await readFile(join(root, file), 'utf8')) })));

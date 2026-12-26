@@ -101,6 +101,14 @@ openvibecut doctor     # says ok, or what to fix, line by line
 
 Footage, projects, speech recognition and exports stay on your computer. What your agent reads to edit, such as the transcript and still frames, goes to its provider under your agreement with them.
 
+## Visual matching and editable timelines
+
+Automatic B-roll matching samples up to eight frames per file locally. macOS uses Vision when available. Windows and Linux download the CPU runtime, MobileNetV2 model (14 MB) and ImageNet labels on first use. Windows also reads on-screen text when PowerShell and a supported Windows OCR language pack are available. If recognition is unavailable, descriptive filenames and descriptions still work. Check the suggested shots, since similar objects can be confused.
+
+In Studio, choose **Export** and set the frame rate, then download Final Cut Pro XML or Premiere Pro XML. Keep the original media and the project's `exports/graphics` folder with the edit. The XML references those files by absolute path, so relink them if you move the project. Captions and graphic text use title layers. You can also download an SRT for a dedicated subtitle track.
+
+Graphic plates and rules are transparent PNG layers with editable timing and transforms. Supported entrances and fades use sampled keyframes. Font substitution, custom HTML effects, word-by-word motion, framing and audio mixing can differ on import. Use a rendered movie as a visual reference.
+
 ## Work on the code
 
 ```bash

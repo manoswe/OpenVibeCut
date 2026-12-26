@@ -72,6 +72,27 @@ export const PRESETS: Style[] = [{
     captionStyles: ['Captions in "neon-serif": write "small | KEY | tail".', 'neon-select for the defining word.', 'neon-number for numbers said.', 'modern for connecting lines with no key word.'],
   },
 }, {
+  id: 'preset-style-9', name: 'Field Notes', kind: 'ugc', source: '', made: 0, status: 'ready', progress: '', builtin: true, guide: true, skill: 'preset-style-9',
+  about: 'Depth around the speaker: a camera that moves through your shot, giant type behind your head, and the things you name travelling round you.',
+  brief: [
+    'You stay in the picture. Type, objects and marks pass behind and around you.',
+    'A virtual camera with real depth: slow pushes, whips on the turn of an idea, hard cuts to your face.',
+    'The room dims when a word stands in it, and lights up behind the things you name.',
+    'Wide, heavy type from one family. One accent colour, kept for what matters.',
+    'One graphic drawn for your video, showing what the sentence says.',
+  ],
+  habits: { videos: 0, seconds: 0, cuts: { shot: 2, perMinute: 28, hook: 2, pause: 0.22 }, camera: { punch: 0.3, punchScale: 1.5, zoom: 0.3, push: 0.9, pull: 0.2, shake: 0 }, sound: { effects: 0.5, music: false } },
+  captions: { words: 5, chars: 26, letters: 'spoken', place: 'low', size: 112, punctuation: 'trim', look: 'field-wide', motion: '' },
+  recipe: {
+    summary: 'A design system with a scene kit: read the full guide skill named at the top of the job and build with its kit.js. Field Notes: split the take into layers with setup.mjs, then build each idea around the speaker’s body, in depth, with one moving camera.',
+    cuts: ['Understand first: brain build, every sentence beside its still. Fix the cut before running setup.mjs, which makes the layers, the word times and the page in one command.', 'Remove pauses, fillers and retakes.', 'Whip on the word where the idea changes. Hard cut to a close-up for a line said to the viewer.'],
+    camera: ['A slow push runs through every shot, turning the other way each time.', 'Wide when something stands around the speaker, close for the face. Neighbouring shots never share a size.'],
+    type: ['One huge word behind the head, 3 to 7 letters, still readable around it.', 'Captions on the chest: small words and one very wide key word. Accent on the payoff only.'],
+    motion: ['Write production/beats.md first: what each line does, and what stands around the speaker.', 'Named things travel round the speaker on an orbit. Places become a measured window. Time becomes a dial round the face.', 'Draw one piece for this video with FIELD.define or a piece: what physically happens in the sentence.', 'Never invent figures, quotes, logos or an interface.'],
+    sound: ['Whoosh into a whip, a low hit where a word lands, a click on a cut or a measure, all quiet under the voice.'],
+    effects: [], captionStyles: ['Captions in "field-wide": small | KEY | small. data-colour is the accent on the payoff and warm white elsewhere.'],
+  },
+}, {
   id: 'preset-style-8', name: 'Night Class', kind: 'ugc', source: '', made: 0, status: 'ready', progress: '', builtin: true, theme: 'receipts', guide: true, skill: 'preset-style-8',
   about: 'Premium storytelling: footage picked for each line fills the frame, and the ideas build on a stage lit from your own room while your head breaks out of your window.',
   brief: [
@@ -471,11 +492,10 @@ export async function dress(root: string, style: Style, shots: Shot[], home?: st
   }
   await writeFile(file, cut);
 
-  const shown = graphics(shots, apart(style));
+  const covered = await placeBroll(root, home, shots, own, style.theme);
+  const shown = graphics(shots, apart(style)).filter(g =>
+    !covered.some(p => p.at < g.at + g.length && g.at < p.at + p.length));
   await addMotion(root, shown, style.theme);
-  // A white screen must not sit under a white graphic.
-  const open = style.theme === 'halo' ? shots.map((s) => (shown.some((g) => Math.min(g.at + g.length, s.from + s.length) - Math.max(g.at, s.from) > 0.35) ? { ...s, length: 0 } : s)) : shots;
-  const covered = await placeBroll(root, home, open, own, style.theme);
 
   let page = await readFile(index, 'utf8'), effects = 0;
   const heard: number[] = [];
