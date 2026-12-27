@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { change, decide, during, sheetOf, find, findIn, inEdit, overlap, pauses, placed, repeats, screen, sentences, summary, toEditor, at } from '../src/server/brain.ts';
+import { change, decide, during, sheetOf, find, findIn, inEdit, overlap, pauses, placed, repeats, screen, sentences, spokenLines, summary, toEditor, at } from '../src/server/brain.ts';
 
 const said = (text: string, start: number, step = 0.3) => text.split(' ').map((t, i) => ({ text: t, start: start + i * step, end: start + i * step + 0.25 }));
 
@@ -94,4 +94,15 @@ test('B-roll is seen, not heard: placed keeps it, holds stay out', () => {
   assert.deepEqual(map.map((p) => [p.id, !!p.muted]), [['cut-s01', false], ['broll-1', true]]);
   assert.equal(inEdit(map, 'b.mp4', 0.5), undefined);
   assert.equal(inEdit(map, 'b.mp4', 0.5, true), 1.5);
+});
+
+test('captions without full stops still give lines short enough to choose from', () => {
+  const words = Array.from({ length: 60 }, (_, i) => ({ text: `w${i}`, start: i * 0.4 + (i >= 30 ? 1 : 0), end: i * 0.4 + (i >= 30 ? 1 : 0) + 0.4 }));
+  words[30].start -= 0.6;
+  const lines = spokenLines(words);
+  assert.ok(lines.length >= 5 && lines.every((l) => l.text.split(' ').length <= 16));
+  assert.equal(lines.map((l) => l.text).join(' '), words.map((w) => w.text).join(' '), 'nothing said is lost');
+  assert.ok(lines.every((l, i) => !i || l.start >= lines[i - 1].end - 0.001));
+  // A short sentence is left whole.
+  assert.deepEqual(spokenLines([{ text: 'Hire', start: 0, end: 0.4 }, { text: 'late.', start: 0.4, end: 0.9 }]).map((l) => l.text), ['Hire late.']);
 });

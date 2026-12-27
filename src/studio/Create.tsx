@@ -78,7 +78,7 @@ export function Create({ taken, cloned, style, onStyle, onStyles, fail, onClip }
     if (clipping) {
       try {
         setBusy('Starting');
-        made = (await post<{ name: string }>('/api/projects', { action: 'clip', url: clipLink.trim(), title: name.replace(/-+$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), name: name.replace(/-+$/, '') })).name;
+        made = (await post<{ name: string }>('/api/projects', { action: 'clip', url: clipLink.trim() })).name;
         // The work happens in a folder on the homepage; nobody is sent to an editor for it.
         setBusy(''); setClipLink(''); setAsk(''); setName('');
         onClip(made);
@@ -131,13 +131,8 @@ export function Create({ taken, cloned, style, onStyle, onStyles, fail, onClip }
           <input id="video-name" className="video-name" placeholder={`untitled-${n}`} maxLength={40} autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(slugOf(e.target.value))} />
         </div>}
         {clipping && <div className="clip-intake">
-          <ol className="clip-how" aria-label="How clipping works">
-            <li><b>1</b><span>Paste a link<small>YouTube or any public video page</small></span></li>
-            <li><b>2</b><span>Choose the look<small>Captions, hook and edit, with a preview</small></span></li>
-            <li><b>3</b><span>Approve the moments, get clips<small>Your agent shows its picks before cutting</small></span></li>
-          </ol>
           <div className="clip-field">
-            <label htmlFor="clip-link">Long video</label>
+            <label htmlFor="clip-link">Link to the video</label>
             <div className={`clip-link${clipLink.trim() && !linkOk ? ' bad' : ''}${linkOk ? ' good' : ''}`}>
               <Icon name={linkOk ? 'check' : 'link'} />
               <input id="clip-link" type="url" maxLength={2048} autoComplete="off" spellCheck={false} value={clipLink} onChange={(e) => setClipLink(e.target.value)} placeholder="Paste a podcast, interview or talk link" />
@@ -145,10 +140,6 @@ export function Create({ taken, cloned, style, onStyle, onStyles, fail, onClip }
                 : <button type="button" onClick={() => { void navigator.clipboard?.readText().then((t) => setClipLink(t.trim()), () => fail('Paste with Ctrl or Cmd V instead.')); }}>Paste</button>}
             </div>
             {clipLink.trim() && !linkOk && <small className="clip-hint bad">Use the full link, starting with https://</small>}
-          </div>
-          <div className="clip-field">
-            <label htmlFor="video-name">Project title<small>Optional. Taken from the video's own title.</small></label>
-            <input id="video-name" className="video-name" placeholder="e.g. founder-talk" maxLength={40} autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(slugOf(e.target.value))} />
           </div>
         </div>}
         {motion && <div className="motion-intake">
@@ -160,11 +151,11 @@ export function Create({ taken, cloned, style, onStyle, onStyles, fail, onClip }
             {!clone && <Select id="motion-duration" label="Duration" value={duration} onChange={setDuration} options={['15', '30', '45', '60'].map((value) => ({ value, label: `${value} seconds` }))} />}
           </div>
         </div>}
-        <label className="composer__label composer__brief-label" htmlFor="video-ask">{clipping ? 'Anything to focus on or avoid?' : clone ? 'What should the clone be about?' : idea ? 'Describe your video' : 'What should your agent make?'}</label>
-        <textarea ref={askInput} id="video-ask" aria-label="Tell your agent" rows={2} maxLength={PROMPT_LIMIT} placeholder={clipping ? "A topic, a speaker, a mood. Optional." : clone ? "Your product, brand and the words to use. Optional." : motion ? "Audience, key feature, tone, or call to action…" : "Describe the edit, pacing, captions or story you want…"} value={ask} onChange={(e) => setAsk(e.target.value)} />
+        {!clipping && <><label className="composer__label composer__brief-label" htmlFor="video-ask">{clone ? 'What should the clone be about?' : idea ? 'Describe your video' : 'What should your agent make?'}</label>
+        <textarea ref={askInput} id="video-ask" aria-label="Tell your agent" rows={2} maxLength={PROMPT_LIMIT} placeholder={clone ? "Your product, brand and the words to use. Optional." : motion ? "Audience, key feature, tone, or call to action…" : "Describe the edit, pacing, captions or story you want…"} value={ask} onChange={(e) => setAsk(e.target.value)} />
         <div className="home-starters" role="group" aria-label="Brief suggestions">
-          {(clipping ? ["Only the funniest moments", "Practical advice people can use", "Skip the sponsor reads"] : motion ? ["Show the product in action", "Lead with the customer problem", "End with a clear call to action"] : TRY).map((prompt) => <button type="button" key={prompt} onClick={() => { setAsk((current) => current.split('\n').includes(prompt) ? current : [current.trimEnd(), prompt].filter(Boolean).join('\n')); askInput.current?.focus(); }}>{prompt}</button>)}
-        </div>
+          {(motion ? ["Show the product in action", "Lead with the customer problem", "End with a clear call to action"] : TRY).map((prompt) => <button type="button" key={prompt} onClick={() => { setAsk((current) => current.split('\n').includes(prompt) ? current : [current.trimEnd(), prompt].filter(Boolean).join('\n')); askInput.current?.focus(); }}>{prompt}</button>)}
+        </div></>}
         <div className="foot">
           {!clipping && motion && !clone && motionStyles.length > 0 && <Select compact id="pick-motion-style" label="Style" value={motionStyle} onChange={setMotionStyle}
             options={[{ value: '', label: 'No style', note: 'Your brief decides the look' }, ...motionStyles.map((s) => ({ value: s.id, label: s.name, note: s.about ?? s.recipe?.summary, preview: <StyleThumb style={s} /> }))]} />}

@@ -95,10 +95,12 @@ window.FX = (() => {
         const hit = Math.max(0, 1 - local / 0.45) ** 2;
         // data-scale says how close a zoom or punch goes. A glide eases at both ends; a held shot keeps creeping in.
         const near = Number(shot.dataset.scale) || 0, to = near || (move === 'zoomout' ? 1.4 : 1.18);
+        // data-rest is the size a push starts from, so a shot can open closer than the one before it.
+        const rest = Number(shot.dataset.rest) || 1;
         const g = clamp(local / 0.35), glide = g < 0.5 ? 4 * g ** 3 : 1 - (2 - 2 * g) ** 3 / 2, creep = 1 + 0.012 * Math.max(0, local - 0.35);
         const arrive = 1 - out(clamp(local / 0.28));
         const camera = move === 'zoom' ? `scale(${(1 + (to - 1) * glide) * creep})` : move === 'zoomout' ? `scale(${(to - (to - 1) * glide) * creep})` : move === 'whip' ? `translateX(${arrive * 22}%) scale(${1 + 0.5 * arrive})` : move === 'shake' ? `scale(${1.04 + 0.06 * hit}) translate(${Math.sin(local * 91) * 22 * hit}px, ${Math.sin(local * 73 + 2) * 16 * hit}px)`
-          : move === 'push' ? `scale(${1 + 0.08 * p})` : move === 'pull' ? `scale(${1.12 - 0.12 * p})` : move === 'punch' ? `scale(${(1 + ((near || 1.18) - 1) * out(clamp(local / 0.14))) * (1 + 0.012 * local)})` : move === 'snap' ? `scale(${local < 1 ? 1.28 - 0.25 * out(clamp(local)) : 1.03 - 0.03 * clamp((local - 1) / Math.max(0.5, length - 1))})`
+          : move === 'push' ? `scale(${rest + ((near || 1.08) - rest) * p})` : move === 'pull' ? `scale(${1.12 - 0.12 * p})` : move === 'punch' ? `scale(${(1 + ((near || 1.18) - 1) * out(clamp(local / 0.14))) * (1 + 0.012 * local)})` : move === 'snap' ? `scale(${local < 1 ? 1.28 - 0.25 * out(clamp(local)) : 1.03 - 0.03 * clamp((local - 1) / Math.max(0.5, length - 1))})`
           : move === 'pan' ? `scale(1.15) translateX(${(0.5 - p) * 6}%)` : move === 'handheld' ? `scale(1.05) translate(${Math.sin(local * 5.3) * 5}px, ${Math.sin(local * 3.7 + 1) * 4}px)` : 'none';
         const pictures = [...shot.querySelectorAll('[data-slot]'), ...[...root.querySelectorAll('[data-follows]')].filter((v) => v.dataset.follows === shot.id)];
         // Close framings zoom about the face, which sits high in a talking shot, not the middle of the frame.
@@ -110,10 +112,12 @@ window.FX = (() => {
           if (face) { const own = (picture.dataset.anchor || '').split(' ').map(Number), spot = own.length === 2 && own.every(Number.isFinite) ? own : (shot.dataset.face || '').split(' ').map(Number); picture.style.transformOrigin = spot.length === 2 && spot.every(Number.isFinite) ? `${spot[0] * 100}% ${spot[1] * 100}%` : '50% 35%'; picture.style.scale = '1'; }
           // Only a blur set here is ever taken away again.
           // A punch or snap arrives through a short zoom blur, so the jump in size reads as camera movement, not a crop.
+          // A colour grade on the footage (data-grade) stays under the blur and after it.
+          const grade = picture.dataset.grade || '';
           const ease = move === 'punch' || move === 'snap' ? 1 - out(clamp(local / 0.16)) : 0;
-          if (move === 'whip' && arrive > 0.001) { picture.style.filter = `blur(${arrive * 36}px)`; picture.dataset.whip = ''; }
-          else if (ease > 0.001) { picture.style.filter = `blur(${ease * 7}px)`; picture.dataset.whip = ''; }
-          else if (picture.dataset.whip !== undefined) { picture.style.filter = ''; delete picture.dataset.whip; }
+          if (move === 'whip' && arrive > 0.001) { picture.style.filter = `${grade} blur(${arrive * 36}px)`; picture.dataset.whip = ''; }
+          else if (ease > 0.001) { picture.style.filter = `${grade} blur(${ease * 7}px)`; picture.dataset.whip = ''; }
+          else if (picture.dataset.whip !== undefined) { picture.style.filter = grade; delete picture.dataset.whip; }
         }
         // Captions follow the recording itself, so trimming or moving a cut keeps them on the words.
         const take = pictures.find((p) => p.tagName === 'VIDEO');

@@ -11,6 +11,7 @@ import './studio.css';
 import './home.css';
 import './editor.css';
 import './pages.css';
+import './clips.css';
 
 startTheme();
 const root = createRoot(document.getElementById('root')!);

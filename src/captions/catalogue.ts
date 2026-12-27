@@ -2,14 +2,16 @@
 // Read by the editor, the server and the agent; the drawing itself is in styles.js.
 import './styles.js';
 
-export interface CaptionStyle { id: string; name: string; /** Follows the voice word by word and takes any number of words. */ flow?: boolean; own?: boolean; lines?: { sample: string }[] }
+export interface CaptionStyle { id: string; name: string; /** Follows the voice word by word and takes any number of words. */ flow?: boolean; own?: boolean; lines?: { sample: string; h: number }[] }
 interface Renderer {
   styles: CaptionStyle[]; everyday: CaptionStyle[]; motions: [string, string][]; has(id: string): boolean; split(id: string, text: string): string[];
   files: { family: string; weight: string; style: string; pkg: string; file: string }[];
-  draw(g: CanvasRenderingContext2D, id: string, w: number, h: number, t: number, text: string | string[] | null, options?: { duration?: number; at?: [number, number]; size?: number; motion?: string; heard?: number[]; dark?: boolean; leading?: number; colour?: string; gradient?: string }): void;
+  draw(g: CanvasRenderingContext2D, id: string, w: number, h: number, t: number, text: string | string[] | null, options?: { duration?: number; at?: [number, number]; size?: number; motion?: string; heard?: number[]; dark?: boolean; base?: string; leading?: number; colour?: string; gradient?: string }): void;
 }
 export const RVCAP = (globalThis as unknown as { RVCAP: Renderer }).RVCAP;
 export const ALL: CaptionStyle[] = [...RVCAP.everyday, ...RVCAP.styles];
+/** A style for a few chosen moments, as opposed to the running captions. */
+export const isHeadline = (id: unknown): id is string => typeof id === 'string' && ALL.some((s) => s.id === id && !s.flow);
 export const isStyle = (id: unknown): id is string => typeof id === 'string' && ALL.some((s) => s.id === id);
 export const isMotion = (id: unknown): id is string => typeof id === 'string' && RVCAP.motions.some(([m]) => m === id);
 
@@ -47,7 +49,7 @@ export const ABOUT: Record<string, [string, string]> = {
   fill: ['Words that fill with pink as they are said', 'Beauty, playful, music'],
   typewriter: ['Letters type on in time with the voice', 'Quotes, messages, confessions'],
   subtitle: ['Small Helvetica along the bottom', 'Interviews, long form, cinematic footage'],
-  neue: ['Helvetica Neue Bold, set tight; the word being said turns yellow and lifts', 'Podcast and interview clips, any modern short; the default for clips'],
+  neue: ['Helvetica Neue Bold, set tight; the word being said turns yellow and lifts', 'Fast, bright shorts'],
   'neue-caps': ['Helvetica Neue Bold capitals; the word being said turns green and lifts', 'Loud, fast clips: advice, money, motivation'],
   'neue-pill': ['Helvetica Neue Bold; a colour pill jumps behind the word being said', 'Tips, lists and explainers'],
   'neue-serif': ['Helvetica Neue with the key word in a large serif italic', 'Thoughtful, premium or emotional clips'],

@@ -1,7 +1,7 @@
 // The "/" effects: what each is called, what it can say, and when an editor should reach for it.
 // Read by the editor, the server and the agent, so there is one list.
 
-export type Group = 'Cards' | 'Social' | 'Video tricks' | 'Around you' | 'Scene' | 'Notifications' | 'Carousels' | 'Transitions' | 'Backgrounds';
+export type Group = 'Cards' | 'Social' | 'Video tricks' | 'Around you' | 'Scene' | 'Notifications' | 'Carousels' | 'Transitions' | 'Backgrounds' | 'Clip graphics';
 export interface Field { key: string; label: string; kind: 'text' | 'lines' | 'city' | 'hue' | 'colour' | 'image' | 'images'; hint?: string; /** Takes videos and any other file as well as pictures. */ any?: boolean; /** The most it holds. */ max?: number; /** Filled from the person's saved profile. */ profile?: boolean }
 export interface Effect { id: string; name: string; group: Group; line: string; use: string; seconds: number; fields: Field[]; /** What the strength slider does, when it does anything. */ strength?: string; /** Content that must be real before the video is exported. */ needs?: string[]; /** Where in it the menu takes its picture, as a share of its length. */ poster?: number; /** Sound effects that go with it, at seconds inside it. */ sounds?: [kind: 'click' | 'ding' | 'pop' | 'whoosh', at: number][] }
 
@@ -85,6 +85,18 @@ const PACK: Effect[] = [
   move('tr-paper-drop', 'Paper cut-out', 'The next shot drops in as paper', 'Handmade, playful or story content.', 0.7),
   move('tr-paper-strips', 'Paper strips', 'Strips assemble the next shot', 'Collage and creative content.', 0.7),
 ];
+const FULL = text('full', 'Use the whole frame', 'yes, or leave empty');
+const TINT: Field = { key: 'colour', label: 'Accent', kind: 'colour' };
+const HEARD = 'Only what the speaker said in this clip.';
+/** The graphic beside the speaker, in the clip's own style. The speaker stays on screen and the captions run between them. */
+const CLIPS: Effect[] = [
+  e('clip-number', 'One figure', 'Clip graphics', 'The figure counts up; a share is drawn as a hundred', `One figure the point turns on. ${HEARD} content.value as said ("29%", "20 years"), content.label what it counts, content.at [second it is said].`, 3.5, [text('value', 'Figure', '29%'), text('label', 'What it counts'), TINT, FULL], { needs: ['value'] }),
+  e('clip-compare', 'Comparison', 'Clip graphics', 'Bars on one scale, each as it is said', `Two to five figures of the same kind set against each other: places, years, options. ${HEARD} content.rows are "name | figure | second it is said"; put * before the name that matters most (else the last). content.title says what is compared, with its unit.`, 6, [text('title', 'What is compared'), { ...lines('rows', 'Rows', 'name | figure | second'), max: 5 }, TINT, FULL], { needs: ['rows'] }),
+  e('clip-trend', 'Then and now', 'Clip graphics', 'Lines from one moment to another', `Something that rose, fell or stood still over time, alone or against another. ${HEARD} content.rows are "name | figure then | figure now | second", in one unit, the one that matters last; content.span is "2006 | Now".`, 5, [text('title', 'Title'), text('span', 'From and to', '2006 | Now'), { ...lines('rows', 'Lines', 'name | then | now | second'), max: 3 }, TINT, FULL], { needs: ['rows'] }),
+  e('clip-steps', 'Points in order', 'Clip graphics', 'Each point arrives as it is said', `Reasons, steps or things the speaker lists. ${HEARD} content.rows are "short point | second it is said", two to five.`, 6, [text('title', 'Title'), { ...lines('rows', 'Points', 'point | second'), max: 5 }, TINT, FULL], { needs: ['rows'] }),
+  e('clip-term', 'A term explained', 'Clip graphics', 'The term large, its meaning under it', `A term viewers may not know, when the speaker explains it. content.word is the term, content.meaning what they said it means in under ten words, content.at [second of the term, second of the meaning].`, 4, [text('word', 'Term'), text('meaning', 'What it means'), TINT, FULL], { needs: ['word', 'meaning'] }),
+  e('clip-picture', 'A picture beside you', 'Clip graphics', 'A real picture above, the speaker below', 'The thing being talked about, when a real picture of it is in assets/: a place, a person, a product, a document. Never a loose association. content.images takes one picture.', 3, [{ key: 'images', label: 'Picture', kind: 'images', max: 1 }, FULL], { needs: ['images'] }),
+];
 const NAMED = profile('name', 'Name');
 const tap: Effect['sounds'] = [['click', 2], ['ding', 2.4]];
 const SOCIAL: Effect[] = [
@@ -153,6 +165,7 @@ export const EFFECTS: Effect[] = [
   e('disappear', 'Disappear', 'Scene', 'You dissolve out of the room', 'The last beat before a cut. Looks best with a photo of the empty room.', 3.5, [{ key: 'plate', label: 'Empty room photo', kind: 'image', hint: 'Same camera, nobody in it' }]),
   e('dolly-zoom', 'Dolly zoom', 'Scene', 'Room stretches, you stay', 'A moment of realisation. Looks best with a photo of the empty room.', 3.5, [{ key: 'plate', label: 'Empty room photo', kind: 'image', hint: 'Same camera, nobody in it' }], { strength: 'Pull' }),
   ...PAPER,
+  ...CLIPS,
   ...PACK,
   ...BACKGROUNDS,
 ];

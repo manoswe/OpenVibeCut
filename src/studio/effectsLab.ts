@@ -5,6 +5,7 @@ import '../effects/more.js';
 import '../effects/around.js';
 import '../effects/pack.js';
 import '../effects/paper.js';
+import '../effects/clip.js';
 import '../effects/runtime.js';
 import type { Effect } from '../effects/catalogue.ts';
 import { url } from './api.ts';
@@ -92,6 +93,11 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   'paper-photo': { word: 'WHO?', says: ['your words, as you say them'] },
   'paper-card': { title: 'Your point', word: 'The line that matters', says: ['your words, as you say them'] },
   'paper-player': { items: ['Your first question | 0.5', 'Your second | 1.4'], says: ['your words, as you say them'] },
+  'clip-number': { value: '29%', label: 'what the figure counts' },
+  'clip-compare': { title: 'The same thing, three places', rows: ['First | 3 | 0.4', 'Second | 5 | 0.9', 'Third | 11 | 1.4'] },
+  'clip-trend': { title: 'Since then', span: 'Then | Now', rows: ['One stayed | 1 | 1x | 0.4', 'One grew | 1 | 20x | 1.2'] },
+  'clip-steps': { title: 'In order', rows: ['First point | 0.4', 'Second point | 1.2', 'Third point | 2'] },
+  'clip-term': { word: 'A term', meaning: 'what it means, in plain words' },
   'serif-type': { line: 'it’s all been', word: 'SAID BEFORE' },
 };
 

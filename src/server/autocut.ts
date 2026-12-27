@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { alignToScript, applyWords, audioFilter, clean, DEFAULTS, engines, plan, type CaptionSettings, spokenCode } from './captions.ts';
@@ -13,7 +13,7 @@ const RATE = 16000, FRAME = 30;
 
 export interface Word { text: string; start: number; end: number }
 export interface Run { start: number; end: number }
-export interface Segment extends Run { words: Word[]; src?: string }
+export interface Segment extends Run { words: Word[]; src?: string; /** The recording changes camera here, so the picture changes by itself. */ fresh?: boolean }
 
 async function probe(file: string) {
   const info = JSON.parse(String(await run(FFPROBE, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file])));
@@ -93,16 +93,23 @@ export function segments(words: Word[], runs: Run[], duration: number, opts: { f
 /** Caption phrases: a few words at a time, breaking where the sentence does. */
 export function phrases(words: Word[], opts: { words?: number; chars?: number; punctuation?: 'trim' | 'none' | 'keep'; hold?: number } = {}) {
   const most = opts.words ?? 3, wide = opts.chars ?? 18, mode = opts.punctuation ?? 'trim', hold = opts.hold ?? 0.3;
-  const out: { text: string; start: number; end: number }[] = [];
+  const groups: Word[][] = [];
   let group: Word[] = [];
   const show = (t: string) => (mode === 'keep' ? t : mode === 'none' ? t.replace(/[.,;:!?…"“”()]+/g, '') : t.replace(/[,.;:]+$/, ''));
-  const close = () => { if (group.length) out.push({ text: show(group.map((w) => w.text).join(' ')), start: group[0].start, end: group.at(-1)!.end }); group = []; };
+  const close = () => {
+    const before = groups.at(-1);
+    // A last word left on its own reads as a mistake: the line before it gives it company.
+    if (group.length === 1 && before && before.length >= 3 && !/[,.;:!?…]$/.test(before.at(-1)!.text) && before.at(-1)!.text.length + group[0].text.length < wide) group.unshift(before.pop()!);
+    if (group.length) groups.push(group);
+    group = [];
+  };
   for (const w of words) {
     if (group.length && (group.map((g) => g.text).join(' ').length + w.text.length > wide || group.length >= most)) close();
     group.push(w);
     if (/[,.;:!?…]$/.test(w.text)) close();
   }
   close();
+  const out = groups.map((g) => ({ text: show(g.map((w) => w.text).join(' ')), start: g[0].start, end: g.at(-1)!.end }));
   return out.filter((p) => p.text.trim()).map((p, i, all) => ({ ...p, end: all[i + 1]?.start ?? p.end + hold }));
 }
 
@@ -119,6 +126,9 @@ export function assemble(parts: Segment[], src: string, size: { width: number; h
   const files = build(ratio, [{ id: 'take', length: total, size: 'card', angle: 'flat', move: 'static', cut: '', film: '' }]);
   const [w, h] = /data-width="(\d+)" data-height="(\d+)"/.exec(files['index.html'])!.slice(1).map(Number);
   const unit = Math.min(w, h) / 1080, px = (v: number) => Math.round(v * unit), tall = h > w;
+  // Every other shot is closer, starting again where the recording changes camera: that cut needs no help.
+  let near = false;
+  const close = placed.map((s, i) => (near = i > 0 && !s.fresh && !near));
   const markup = placed.map((s, i) => {
     const id = `cut-s${String(i + 1).padStart(2, '0')}`;
     const words = !captions ? '' : phrases(s.words, { words: style.words, chars: style.chars, punctuation: style.punctuation, hold: when.hold }).map((p, n) => `        <div id="${id}-c${n + 1}" data-at="${Math.max(0, p.start - (when.lead - 0.02)).toFixed(2)}" data-to="${p.end.toFixed(2)}" style="left:${px(70)}px;top:${Math.round(h * place[tall ? 1 : 0])}px;width:${w - px(140)}px;z-index:5;font-size:${px(style.size)}px;line-height:1.1;font-weight:700;letter-spacing:-0.02em;text-align:center;color:#ffffff;text-shadow:0 ${px(4)}px ${px(18)}px #000000bf">${escape(style.letters === 'upper' ? p.text.toUpperCase() : style.letters === 'lower' ? p.text.toLowerCase() : p.text)}</div>\n`).join('');
@@ -127,7 +137,7 @@ export function assemble(parts: Segment[], src: string, size: { width: number; h
     return `      <div id="${id}" class="clip" ${timing} data-track-index="1" data-move="static">
         <div id="${id}-slot" data-slot="Your take part ${i + 1}. ${escape(s.words.map((x) => x.text).join(' ')).replaceAll('"', '&quot;')}" style="left:0px;top:0px;width:${w}px;height:${h}px"></div>
 ${title}${words}      </div>
-      <video id="${id}-footage" class="clip" data-added="" data-follows="${id}" data-fills="${id}-slot" ${timing} data-track-index="2" data-hf-media-start-basis="global" src="${s.src ?? src}" style="position:absolute;left:0px;top:0px;width:${w}px;height:${h}px;object-fit:cover;transform-origin:50% 35%${(cuts.punch === 'every' ? i > 0 : cuts.punch === 'alternate' && i % 2 === 1) ? `;scale:${cuts.punchScale}` : ''}" playsinline data-has-audio="true" data-media-start="${s.start.toFixed(4)}"></video>\n`;
+      <video id="${id}-footage" class="clip" data-added="" data-follows="${id}" data-fills="${id}-slot" ${timing} data-track-index="2" data-hf-media-start-basis="global" src="${s.src ?? src}" style="position:absolute;left:0px;top:0px;width:${w}px;height:${h}px;object-fit:cover;transform-origin:50% 35%${(cuts.punch === 'every' ? i > 0 : cuts.punch === 'alternate' && close[i]) ? `;scale:${cuts.punchScale}` : ''}" playsinline data-has-audio="true" data-media-start="${s.start.toFixed(4)}"></video>\n`;
   }).join('');
   files['compositions/cut.html'] = files['compositions/cut.html'].replace(/(<div id="cut-q">\n)[\s\S]*(    <\/div>\n  <\/div>\n  <script>)/, (_, open, close) => open + markup + close);
   const report = `# Edit from your take\n\n${placed.length} cuts, ${total.toFixed(1)} s. Pauses and fillers are removed. ${captions ? 'Captions are the words recognised in the recording, so check names and numbers.' : 'Captions are kept apart: see the Captions tab in the editor.'}\n\n| # | In the edit | From the take | Said |\n| --- | --- | --- | --- |\n${placed.map((s, i) => `| ${i + 1} | ${s.from.toFixed(2)} s | ${s.start.toFixed(2)}–${s.end.toFixed(2)} s | ${s.words.map((x) => x.text).join(' ').replace(/\|/g, '/')} |`).join('\n')}\n`;
@@ -139,8 +149,8 @@ export async function recognise(file: string, settings: CaptionSettings = DEFAUL
   // The recogniser runs from its own folder, so a relative path would not be found.
   file = resolve(file);
   const chosen = plan(settings, await engines());
-  const work = join(tmpdir(), `rv-words-${Date.now()}`);
-  await mkdir(work, { recursive: true });
+  // A folder of its own: several clips are heard at the same time.
+  const work = await mkdtemp(join(tmpdir(), 'rv-words-'));
   try {
     const filter = audioFilter(settings.audio);
     let input = file;
@@ -235,21 +245,50 @@ export function splitLong(parts: Segment[], longest: number): Segment[] {
       // Room left for a shot of its own after this one, too.
       if ((long >= longest || (ends && long >= longest * 0.6)) && p.end - next.start >= longest * 0.5) {
         const at = +((w.end + next.start) / 2).toFixed(4);
-        out.push({ ...p, start: from, end: at, words });
+        out.push({ ...p, start: from, end: at, words, ...(out.length && { fresh: false }) });
         from = at; words = [];
       }
     });
-    out.push({ ...p, start: from, end: p.end, words });
+    out.push({ ...p, start: from, end: p.end, words, ...(out.length && { fresh: false }) });
     return out;
   });
 }
 
+/** A shot too short to read is joined to its neighbour when only a breath lies between them; a cut there would just flicker. */
+export function joinShort(parts: Segment[], heard: Record<string, Word[]>, least = 1.2, breath = 0.75): Segment[] {
+  const out: Segment[] = [];
+  for (const p of parts) {
+    const last = out.at(-1);
+    const near = last && last.src === p.src && p.start >= last.end - 0.01 && p.start - last.end < breath && (p.end - p.start < least || last.end - last.start < least);
+    // A pause with an "um" in it was cut on purpose.
+    const filler = near && (heard[(p.src ?? '').replace(/^assets\//, '')] ?? []).some((w) => FILLER.test(w.text) && w.start >= last.end - 0.3 && w.start < p.start);
+    if (near && !filler) out[out.length - 1] = { ...last, end: p.end, words: [...last.words, ...p.words] };
+    else out.push(p);
+  }
+  return out;
+}
+
+/** Shots split where the recording changes camera, so every camera can be framed on its own. */
+export function splitAt(parts: Segment[], times: number[]): Segment[] {
+  return parts.flatMap((p) => {
+    // A camera change right at the edge of a shot would leave a flash of the other picture: the shot starts or ends on the change instead, when no word is lost.
+    for (const t of times) {
+      if (t > p.start && t - p.start < 0.35 && !p.words.some((w) => w.start < t - 0.12)) p = { ...p, start: +t.toFixed(4) };
+      else if (t < p.end && p.end - t < 0.35 && !p.words.some((w) => w.start < p.end && w.end > t + 0.12)) p = { ...p, end: +t.toFixed(4) };
+    }
+    const inside = times.filter((t) => t > p.start + 0.05 && t < p.end - 0.05);
+    const edges = [p.start, ...inside.map((t) => +t.toFixed(4)), p.end];
+    return edges.slice(1).map((end, i) => ({ ...p, start: edges[i], end, ...(i > 0 && { fresh: true }), words: p.words.filter((w) => (i === 0 || w.start >= edges[i]) && (i === edges.length - 2 || w.start < end)) }));
+  });
+}
+
 /** Cuts the video to the agent's paper edit. Only the cut changes: graphics, sounds and captions stay. */
-export async function cutTo(root: string, text: string, given: unknown = DEFAULTS, longest = 0) {
+export async function cutTo(root: string, text: string, given: unknown = DEFAULTS, longest = 0, cameras: number[] = []) {
   const settings = clean(given), spans = readSpans(text);
   const words: Record<string, Word[]> = {};
   for (const take of new Set(spans.map((s) => s.take))) words[take] = await recogniseOnce(join(root, 'assets', take), settings);
-  const parts = splitLong(partsFor(spans, words, settings.cuts), longest);
+  const kept = partsFor(spans, words, settings.cuts);
+  const parts = longest > 0 ? splitLong(splitAt(joinShort(kept, words), cameras), longest) : kept;
   if (!parts.length) throw new Error('no words are said inside those spans');
   const size = await probe(join(root, 'assets', spans[0].take));
   const edit = assemble(parts, parts[0].src!, size, '', settings, false, await frameOf(root));
@@ -260,7 +299,7 @@ export async function cutTo(root: string, text: string, given: unknown = DEFAULT
   await mkdir(join(root, 'compositions'), { recursive: true });
   await writeFile(join(root, 'compositions/cut.html'), html);
   if (current === null) { for (const [name, content] of Object.entries(edit.files)) if (name !== 'compositions/cut.html') await writeFile(join(root, name), content); }
-  else await writeFile(index, current.replace(/(id="(?:main|cut)"[^>]*?data-duration=")[\d.]+/g, `$1${edit.total}`));
+  else await writeFile(index, current.replace(/(id="(?:main|cut|effects|motion)"[^>]*?data-duration=")[\d.]+/g, `$1${edit.total}`));
   // Camera moves were timed to the old cut: they are cleared, and the agent sets them again on the new times.
   return { cuts: parts.length, seconds: edit.total, cameraCleared: before.includes('data-focus="'), moved, dropped };
 }

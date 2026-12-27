@@ -37,6 +37,22 @@ export function sentences(take: string, words: Word[], pause = 0.7): Sentence[] 
   return out;
 }
 
+/** What is said, in lines short enough to choose from and to trim by. Automatic captions carry no full stops, so a
+ *  "sentence" there can run for minutes: those are broken where the speaker pauses, or after a dozen words. */
+export function spokenLines(words: Word[], most = 12): { start: number; end: number; text: string }[] {
+  return sentences('source', words).flatMap((s) => {
+    const said = words.filter((w) => w.start >= s.start - 0.001 && w.start < s.end);
+    if (s.end - s.start <= 10 || said.length <= most) return [{ start: s.start, end: s.end, text: s.text }];
+    const lines: Word[][] = [[]];
+    said.forEach((w, i) => {
+      const line = lines[lines.length - 1], before = said[i - 1];
+      const paused = !!before && w.start - before.start > 0.9, left = said.length - i;
+      if (line.length && ((paused && line.length >= 4 && left >= 4) || (line.length >= most && left >= 4))) lines.push([w]); else line.push(w);
+    });
+    return lines.map((l, i) => ({ start: l[0].start, end: lines[i + 1]?.[0].start ?? s.end, text: l.map((w) => w.text).join(' ') }));
+  });
+}
+
 const STOP = new Set("the a an and so you to of it is that this i i'm can be in on for if just like over there gonna okay yeah um uh".split(' '));
 const pairs = (w: string[]) => new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`));
 /** How much of the shorter line the longer one repeats, word pair by word pair (0 to 1). */

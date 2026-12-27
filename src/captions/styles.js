@@ -663,6 +663,9 @@
       let n = 0;
       return all.map((r) => { const at = heard.slice(n, n + r.length); n += r.length; return at; });
     })();
+    // Never wider than the frame, however long the words are.
+    const widest = Math.max(0, ...lines.map((l, i) => (rows?.[i] && !l.spread ? fit(g, l, rows[i]).width : 0))) * scale;
+    if (widest > w * 0.9) { const k = (w * 0.9) / widest; g.translate(300, 168); g.scale(k, k); g.translate(-300, -168); }
     // Small lines can sit flush with an edge of the big one, set in by a share of its width.
     const heroWidth = rows?.[hero] ? fit(g, lines[hero], rows[hero]).width : 0;
     lines = lines.map((l, i) => {

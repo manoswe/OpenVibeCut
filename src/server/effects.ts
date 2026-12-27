@@ -19,7 +19,7 @@ import { dependency } from './pkg.ts';
 
 const require = createRequire(import.meta.url);
 /** The project's copy of the engine: the backgrounds, then what draws everything. */
-const ENGINE = ['src/effects/backgrounds.js', 'src/effects/more.js', 'src/effects/around.js', 'src/effects/pack.js', 'src/effects/paper.js', 'src/effects/runtime.js'].map((f) => fileURLToPath(new URL(f.replace('src/', '../'), import.meta.url)));
+const ENGINE = ['src/effects/backgrounds.js', 'src/effects/more.js', 'src/effects/around.js', 'src/effects/pack.js', 'src/effects/paper.js', 'src/effects/clip.js', 'src/effects/runtime.js'].map((f) => fileURLToPath(new URL(f.replace('src/', '../'), import.meta.url)));
 const FILE = 'compositions/effects.html';
 /** Effects that go around or behind the person. Kept in step with the runtime's own list. */
 export const CUTOUT = new Set(['depth-room', 'folder-around', 'spotlight', 'behind-text', 'glass-widgets', 'orbit', 'silk-ribbon', 'colour-pop', 'sticker', 'paper-world', 'wall-captions', 'disappear', 'dolly-zoom', 'frame-breakout', 'phone-breakout', 'echo-clones', 'words-behind', 'pop-3d', 'word-ring', 'screens', 'comment-rise', 'doodles', 'voice-aura', 'glass-chart', 'big-number', 'fine-bars', 'before-after', 'window-light', 'quote-behind']);

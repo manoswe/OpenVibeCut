@@ -144,6 +144,12 @@ const make = (id: string, name: string, note: string, style: Partial<Look['style
 
 /** Ready-made looks that come with the app. They cannot be changed; a copy can. */
 export const TEMPLATES: Template[] = [
+  // The quiet type of the clip styles: small words, so the ones that matter can be large.
+  ...[
+    make('quiet-serif', 'Small, serif key', 'Small white words; a key word turns into a large italic serif.', { words: 5, chars: 26, size: 84, look: 'style-1' }, { gap: 0.3, before: 0.06, after: 0.12 }),
+    make('quiet-heavy', 'Small, heavy key', 'Small close-set words; a key word turns large and heavy.', { words: 5, chars: 26, size: 84, look: 'style-2' }, { gap: 0.3, before: 0.06, after: 0.12 }),
+    make('quiet-condensed', 'Small, condensed', 'Small condensed words, low and plain.', { words: 6, chars: 32, size: 88, look: 'style-3' }, { gap: 0.35, before: 0.06, after: 0.14 }),
+  ].map((t) => ({ ...t, clip: true })),
   // Short-form looks in Helvetica Neue: three words or fewer, the word being said lifting out of the line.
   ...[
     make('neue', 'Karaoke', 'Helvetica Neue Bold, three words; the word being said turns yellow and lifts.', { words: 3, chars: 18, size: 104, look: 'neue' }, { gap: 0.25, before: 0.05, after: 0.1 }),
