@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { cleanEdit } from '../src/server/clipEdit.ts';
 import { clipJob } from '../src/server/agentJobs.ts';
@@ -30,9 +31,9 @@ test('sound is ruled out when the person turned it off', () => {
 
 test('the clip editor reads the taste, B-roll and style guides, and may use every effect', () => {
   const job = clipJob('/v/a', '/v', { guide: 'preset-style-9' });
-  assert.match(job, /skills\/taste\/SKILL\.md/);
-  assert.match(job, /talking-head-b-roll\/SKILL\.md/);
-  assert.match(job, /preset-style-9\/SKILL\.md/);
+  for (const guide of [join('skills', 'taste', 'SKILL.md'), join('talking-head-b-roll', 'SKILL.md'), join('preset-style-9', 'SKILL.md')]) {
+    assert.ok(job.includes(guide), `Expected the clip job to include ${guide}`);
+  }
   assert.match(job, /effects "\/v\/a"/);
   assert.match(job, /Never write a headline/);
   // The example is one the app can read.
