@@ -17,6 +17,8 @@ import { CLI } from './pkg.ts';
 
 const SKILL = fileURLToPath(new URL('../../skills/pro-editor/SKILL.md', import.meta.url));
 const TASTE = fileURLToPath(new URL('../../skills/taste/SKILL.md', import.meta.url));
+const CLIPPER = fileURLToPath(new URL('../../skills/clipper/SKILL.md', import.meta.url));
+const BROLL = fileURLToPath(new URL('../../skills/motion/talking-head-b-roll/SKILL.md', import.meta.url));
 const styleGuide = (name: string) => fileURLToPath(new URL(`../../styles/${name}/SKILL.md`, import.meta.url));
 const MOCKUPS = fileURLToPath(new URL('../../skills/pro-editor/references/mockups.md', import.meta.url));
 const SHEETS = ['caption-styles.jpeg', 'caption-headlines.jpeg', 'backgrounds.jpeg'].map((f) => fileURLToPath(new URL(`../../skills/pro-editor/assets/${f}`, import.meta.url)));
@@ -114,7 +116,8 @@ const steps = (root: string): Record<Pass, string> => ({
   motion: `**Motion graphics and cutaways.** Write production/beats.md first: for every sentence, what the viewer sees.
    The style document, or the person's own words when there is no style, decides what the graphics look like. Design them in compositions/motion.html: that is the craft of this pass.
    Graphics are pictures, cards, charts and shapes. Spoken words and headlines belong to captions, not here.
-   How much to add comes from the content, never from a quota or from what another video had. A number, list, product, place or comparison earns a graphic;
+   How much to add comes from the content, never from a quota or from what another video had. Inspect the adjacent lines and actual frames. Prefer a clean cut to the exact action, detail or result being explained. Enter on the reveal, hold until readable, return for the reaction. Skip generic associations and repeated coverage.
+   Draw only to clarify a relationship the footage cannot show. Use one focal point, consistent margins, restrained typography and one accent. Avoid decorative cards, floating icons, gradients, bounce and routine whooshes unless explicitly requested;
    a feeling, an opinion or a turn in a story stays on the person. Their own footage and screenshots come before anything you draw.
    Phones, laptops, app windows, cards and charts must look like a paid editor made them: read ${quoted(MOCKUPS)} before drawing any, and build on its kit.
    There are also ready effects (${rv(`effects ${quoted(root)}`)}). They are optional: use one where it does a moment better than your own graphic would. A video with none is fine.
@@ -144,50 +147,72 @@ A small change (a word, a trim, one move) needs none of this: do it and say what
 export interface RawClip { reason: string; from: number; to: number }
 
 /**
- * The job for one short cut from a long video. The person already approved the moment and chose the look on the setup
- * page, and the app already made the edit, so this job never asks, never plans for approval and never re-cuts:
- * any of those would stall the batch on a question nobody sees, or undo what the app applied.
+ * The job for one short cut from a long video: a full edit of it. The person already approved the moment and chose the
+ * look, and the app already made a first cut, so this job never asks and never plans for approval: a question here would
+ * stall the batch where nobody sees it. The edit is one file tied to spoken words, so it survives a change of style.
  */
-export function clipJob(root: string, home: string, opts: { brief?: string; template?: string; style?: Style; sound?: boolean; raw?: RawClip } = {}) {
-  const { brief = '', template, style, raw } = opts;
+export function clipJob(root: string, home: string, opts: { brief?: string; template?: string; style?: Style; sound?: boolean; raw?: RawClip; guide?: string } = {}) {
+  const { brief = '', template, style, raw } = opts, guide = opts.guide ?? style?.skill;
   const span = raw ? `clip.mp4 ${raw.from.toFixed(2)}-${raw.to.toFixed(2)}` : '';
-  return `# Finish this clip${style ? ` in the style “${style.name}”` : ''}
+  return `# Edit this clip${style ? ` in the style “${style.name}”` : ''}
 
-You are finishing one short cut from a long video. The person approved this moment and chose its look on the setup page.
-${raw ? `The app could not finish its edit (${raw.reason}). assets/clip.mp4 is the raw cut, with a few seconds of room either side. Make the edit first:
+One short, taken from a long video. The person approved this moment and chose its look. The moment is right; making it a finished short is your job, and it deserves the care of any other video.
+${raw ? `The app could not finish its first cut (${raw.reason}). assets/clip.mp4 is the raw cut, with a few seconds of room either side. Make it first:
 1. ${rv(`cut ${quoted(root)} --spans "${span}"`)} (the approved moment; it cuts on word edges and removes pauses).
 2. ${rv(`captions ${quoted(root)}${template ? ` --template ${template}` : ''}`)}
-Then finish it as below. If step 1 fails too, tell the person why with say and stop.` : `The app has already cut it on word edges (the padding either side is gone), framed the shots, put the headline over the opening, added running captions${template ? ` in the look "${template}"` : ''} and applied the punch-ins, camera moves, transitions and sounds they chose.`}
+If step 1 fails too, tell the person why with say and stop. Otherwise edit it as below.` : `The app has made a first cut: on word edges, framed on the speaker, in the person's style${template ? `, with the caption look "${template}"` : ''}. If they wanted a hook, the chosen line already plays first with its words large.`}
 
 Project: ${root}
-Read first: AGENTS.md, ${SKILL}, and production/clip.md (where the clip comes from and why it was picked).${style?.skill ? ` The style guide: ${styleGuide(style.skill)}.` : ''}
-To see what is on the timeline, run ${rv(`outline ${quoted(root)}`)} instead of reading the compositions.
+Read first, once for all the clips of this video:
+- AGENTS.md and ${CLIPPER} (its part on editing a clip).
+- ${TASTE}: the art direction. It decides what is worth showing and what looks cheap.
+- ${BROLL}, section 2: which lines get the speaker, an overlay or the whole frame, and when each thing lands. Take the judgement only; its scripts are not used here.${guide ? `\n- ${styleGuide(guide)}: the full guide to the style this clip is drawn from. Its type, colour and light are already applied; take its choices.` : ''}
+Then production/clip.md: where this clip comes from and why it was picked.
 ${brief ? `\nThe person's choices for every clip: ${brief}\nWhere this note and the settings disagree, the settings already applied win.\n` : ''}
 ## Rules for a clip
 - Ask nothing and wait for nothing. Decide, finish, report.
-- ${raw ? 'After that first cut, never' : 'Never'} run \`cut\`: it re-cuts from the raw footage and throws away the punch-ins, framing and headline. If the opening or the ending is wrong (mid-sentence, a filler, a cut-off payoff), say so in your report and leave the cut as it is.
-- Never run \`captions --replace\`${raw ? ' after the first captions' : ''} and never change the caption look or the headline: the person picks those on the page.
-- Add no transition, zoom-through, whip or sound effect that is not already there. Where the person chose none, every cut stays a clean cut.${opts.sound === false ? '\n- The person turned sound effects off: add none, and no music.' : ''}
+- The whole edit is one file, production/edit.json, tied to the words that are said. Change that file and lay it again with ${rv(`clip ${quoted(root)} edit`)}. ${raw ? 'After that first cut, never' : 'Never'} run \`cut\` or \`captions --replace\`, and never edit the compositions by hand: the next time the file is laid, or the person changes the style, that work is gone.
+- Never write a headline. The only large words are words the speaker says: the hook line and the highlights.
+- Never change the caption look, and add no transition or sound: the person chose those.${opts.sound === false ? ' They turned sound effects off: add none, and no music.' : ''}
+- Every figure, name and claim in a graphic is said in this clip. Nothing invented, nothing decorative.
 
-## How to finish it
-1. **Understand.** ${rv(`brain ${quoted(root)} build`)}, then read what it prints. Know the one line that matters most and where the speaker is while each line is said (${rv(`brain ${quoted(root)} at 12.5`)}).
-2. **Camera** (pro-editor/references/shots.md). Shots where the app found the speaker carry \`data-face="x y"\` and their zooms already aim at it. The app finds the speaker with the system's face finder on a Mac, and elsewhere from skin that moves while they talk, which a busy or skin-coloured background can fool. A shot without \`data-face\` is one where nothing was found, framed on the middle of the picture. Either way, look at ${rv(`stills ${quoted(root)}`)}, and if the speaker is off centre, aim that shot with ${rv(`focus ${quoted(root)} --focus "time 1 x y"`)}. Where the payoff needs more, add one slow key, zoom 1.1 to 1.3, toward the speaker. Two speakers: stay on whoever talks.
-3. **Type** (pro-editor/references/type.md). Fix misheard words and names in the captions, checking them against production/transcript.md. Light up only numbers, names, results and the word a line turns on: ${rv(`captions ${quoted(root)} --mark "cap-004=2 million"`)}.
-4. **Sound.** Run ${rv(`review ${quoted(root)}`)} and fix what it flags about the voice level.
-5. **Motion.** At most one callout, only for a number, a name or a list the speaker actually says, built with \`effects\` from their real words. Nothing invented, nothing decorative. None is fine.
-6. **Check** with ${rv(`stills ${quoted(root)} --at 0.5,3,8`)}: the headline is readable and not over the face, captions clear the face and the bottom edge. Fix, then look again only where you changed something.
+## The edit
+1. **Read and look.** ${rv(`clip ${quoted(root)} words`)} prints every sentence with its time and the graphics on offer. Then ${rv(`stills ${quoted(root)}`)}: see who is where, and what the recording itself shows (its own charts, screens, wide shots).
+2. **Decide what each sentence needs**, going through them one by one: only the speaker, a word lit up, the line set large, a graphic, or a picture. Most need only the speaker. A sentence with figures, a comparison, a change over time, a list, or a term viewers may not know needs a graphic. A place, person, product or thing that can be seen needs a real picture of it.
+3. **Write production/edit.json.** Every part is optional; the words are copied from what \`words\` printed:
+\`\`\`json
+{
+  "spans": "clip.mp4 5.0-10.4; clip.mp4 11.7-19.9 +0.4",
+  "hook": "So I work for *twenty years* for a *basic house*",
+  "marks": ["80 times"],
+  "highlights": ["either there are *no jobs*"],
+  "fixes": [{ "heard": "times of india", "said": "Times of India" }],
+  "frames": [{ "from": "first words", "to": "last words", "at": [0.5, 0.4], "zoom": 2.6, "why": "a wide shot: aim it at whoever speaks" }],
+  "graphics": [{ "effect": "clip-compare", "from": "first words", "to": "last words", "content": { "title": "What is compared", "rows": ["US | 3.4 | US is", "India | 11 | India is"] }, "why": "two figures of one kind" }],
+  "broll": [{ "file": "homes.jpg", "from": "first words", "to": "last words", "at": [0.4, 0.7], "zoom": 3, "why": "the homes the line is about" }]
+}
+\`\`\`
+   - **spans**: only to tighten: drop a false start, a repeat or an aside inside the approved moment, whole sentences or phrases, never so that it says something else. Times are those of clip.mp4 in the second column.
+   - **hook**: the line that stops a stranger, 4 to 16 words, under 8 seconds, complete on its own. It plays first, then the clip starts from its beginning. Often it is the payoff. Leave it out to keep the one approved. In the hook and the highlights, put \`*stars*\` around the one or two words that carry the line: those are set large in the style, the rest stays small.${style ? '' : ' It is only used when the person wanted a hook.'}
+   - **marks**: numbers, names and the word a line turns on, one or two in ten seconds. **highlights**: one or two in a clip, whole short lines, never while a graphic is up.
+   - **graphics**: from the first word it is about to the last, so it has time to be read. A row's last part is the words said as it appears. Three to seven seconds each. The speaker stays in a window under the graphic; add \`"full": "yes"\` to its content when the figure deserves the whole frame, once or twice a clip. Two that follow each other should touch, not flash the speaker for half a second between them.
+   - **any "/" effect** can stand in graphics too; ${rv(`effects ${quoted(root)}`)} lists them all with their content. The ones around the speaker (behind-text, big-number, quote-behind, words-behind, serif-type) give a clip depth: one, at most two, inside a single shot, 2 to 4 seconds, only where the speaker's head is clear. Those marked (cut-out) take about a minute for each second of footage to prepare. No notification, sticker or follow card unless the speaker says that very thing.
+   - **broll**: a file in assets/ or in the library (${rv(`broll ${quoted(root)}`)} lists it). Match it to what the words mean, and look at it before using it. 1.5 to 4 seconds each, \`at\` and \`zoom\` bring the part that matters closer (a tall frame shows a third of a wide picture), \`"hook": true\` to lay it over the hook. If the thing is already in the frame, aim at it instead. No picture with another company's sign or a readable brand in it, unless that company is the subject. Say where each picture came from in "why" when its licence asks for credit.
+   - **frames**: aim any shot where the speaker is cut off, tiny or not the one talking, or where the recording shows a chart that should be read. \`at\` is the point in the middle, \`zoom\` 1 is the whole width, about 3.2 fills a tall frame.
+4. **Lay it**: ${rv(`clip ${quoted(root)} edit`)}. Settle everything under "Not placed, or to settle" and lay it again.
+5. **Check** with ${rv(`stills ${quoted(root)} --at 1,6,12`)}, at the middle of the hook, of every graphic, highlight and picture: the speaker's face is whole and clear, nothing covers anything, figures match what is said, words are right. Then ask of each still what the taste guide asks: would a person with a good eye have made this, or is it a slide? Take away before you add. Then ${rv(`review ${quoted(root)}`)} and fix what it flags. Look again only where you changed something.
 
-Never render the video yourself. Start each step with ${rv(`say ${quoted(root)} "Camera: aiming the payoff at the speaker"`)}.
-When finished: ${rv(`say ${quoted(root)} "done: what you changed, in one sentence"`)}. Do not send done to the videos folder: the long video's own job reports when every clip is finished.
+Never render the video yourself. Start each step with ${rv(`say ${quoted(root)} "Showing the three ratios as bars"`)}.
+When finished: ${rv(`say ${quoted(root)} "done: what you changed, in one sentence"`)}. Where a real picture or video would beat what is there and you have none, name it in that sentence with its line, so the person can add it: "a photo of flats in Mumbai for 'a basic house'". Do not send done to the videos folder: the long video's own job reports when every clip is finished.
 `;
 }
 
 /** Writes the job for one video and queues it for whichever agent is connected. A clip's job is only written down: the long video's job tells the agent to do it. */
-export async function queueEdit(home: string, project: string, style: Style | undefined, asked: { brief?: string; passes?: Pass[]; clip?: { template?: string; sound?: boolean; raw?: RawClip } } = {}) {
+export async function queueEdit(home: string, project: string, style: Style | undefined, asked: { brief?: string; passes?: Pass[]; clip?: { template?: string; sound?: boolean; raw?: RawClip; guide?: string } } = {}) {
   const root = resolve(home, project), brief = asked.brief?.trim() ?? '';
   if (asked.clip) {
     await mkdir(join(root, 'production'), { recursive: true });
-    await writeFile(join(root, 'production/EDIT.md'), clipJob(root, home, { brief, template: asked.clip.template, style, sound: asked.clip.sound, raw: asked.clip.raw }));
+    await writeFile(join(root, 'production/EDIT.md'), clipJob(root, home, { brief, template: asked.clip.template, style, sound: asked.clip.sound, raw: asked.clip.raw, guide: asked.clip.guide }));
     return;
   }
   const passes = asked.passes?.length ? PASSES.filter((p) => asked.passes!.includes(p)) : [...PASSES];
@@ -298,8 +323,6 @@ export async function forward(home: string, project: string, message: string, at
   await ask(home, { at, element: project, file: 'project', message: `On video “${project}” (${root}), at ${at}s${element ? `, about ${element}` : ''}, the person says: ${message}${skillNotes(root, message)}\nRead its AGENTS.md and production/EDIT.md. See the timeline with: ${rv(`outline ${quoted(root)}`)}; when the request names something said ("when I say..."), find it with ${rv(`brain ${quoted(root)} find "the words"`)} and work from its time, not a guess. Words from the speech shown on screen are captions (captions --set takes --style, --colour, --base, --font, --spacing, --text), never text drawn in motion.html, so the person finds them in the Captions panel. Report with: ${rv(`say ${quoted(root)} "..."`)} and finish with "done: ...".${first}` });
 }
 
-const CLIPPER = fileURLToPath(new URL('../../skills/clipper/SKILL.md', import.meta.url));
-
 /** A long video link from the home page: the agent follows the clipper skill, talks to the person on the home page, and makes one 9:16 video per clip. */
 export async function queueClip(home: string, group: string, asked: { url: string; clips?: number; least?: number; most?: number; brief?: string; format?: string; style?: string; template?: string }) {
   const root = resolve(home, group);
@@ -324,15 +347,17 @@ The person is on the OpenVibeCut home page, watching this folder's page. They ar
    If the scan fails, tell the person the reason it printed with ${rv(`say ${quoted(root)} "error: the reason"`)} and stop.
 2. Read all of ${join(root, 'transcript.md')}, then ${join(root, 'candidates.md')}. No captions: ${rv(`clip ${quoted(root)} listen`)}, then read the transcript.
 3. Choose, following the skill. Then tell the person, in one say (not a question), what the video is about and how many good clips it holds against what they asked for.
-4. Read ${join(dirname(CLIPPER), 'hooks.md')}, then write ${join(root, 'picks.txt')}, one pick per line: \`01 12:30-13:20 | opening words | why | headline\`. The page shows the file as cards.
+4. Read ${join(dirname(CLIPPER), 'hooks.md')}, then write ${join(root, 'picks.txt')}, one pick per line: \`01 12:30-13:20 | opening words | why | hook line\`, the hook line copied from the transcript. The page shows the file as cards.
 5. Ask for approval, with exactly this question, then wait:
    ${rv(`say ${quoted(root)} "ask: Make these N clips? | Yes, make them | Change something"`)}
    ${rv(`agent ${quoted(resolve(home))} --wait 600`)}
+   Type both commands in full, one per call. Never put a command in a shell variable: zsh does not split it, so the question would never be sent. The first prints "Question sent"; if it does not, send it again.
+   A yes may come with changes the person made on the page (moments left out, another hook line, other starts and ends): picks.txt already holds them. Do not rewrite it.
    If they want changes, rewrite picks.txt as they asked and ask the same question again. Fetch only after a yes. This is the only question.
 6. ${rv(`say ${quoted(root)} "Cutting the clips"`)} then ${rv(`clip ${quoted(root)} fetch --into ${quoted(resolve(home))} --prefix ${quoted(group)} ${look} --spans @${quoted(join(root, 'picks.txt'))}`)}
-   Each clip becomes its own ${short ? '9:16' : '16:9'} video in the videos folder (${group}-01 and so on) and appears inside this folder's page, already cut, framed, headlined and captioned${asked.template ? ` in the caption look "${asked.template}"` : ''}.
+   Each clip becomes its own ${short ? '9:16' : '16:9'} video in the videos folder (${group}-01 and so on) and appears inside this folder's page, already cut, framed, captioned and, if they wanted a hook, opening on its hook line${asked.template ? ` in the caption look "${asked.template}"` : ''}.
    If some clips failed, fetch prints which and why. Run the same fetch command once more: clips already made are kept and only the failed ones are tried again. If a clip fails twice, tell the person which and why, and go on with the rest.
-7. Finish each clip, one at a time, in order: open its production/EDIT.md and do exactly what it says. Report with say on the clip's own folder.
+7. Edit each clip, one at a time, in order: open its production/EDIT.md and do exactly what it says. Report with say on the clip's own folder.
 8. When every clip is finished: ${rv(`say ${quoted(root)} "done: N clips ready"`)}
 `);
   return `Clip this long video into shorts: ${asked.url}. Read ${join(root, 'CLIP.md')} and follow it.`;

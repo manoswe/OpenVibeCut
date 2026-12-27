@@ -523,6 +523,26 @@ body:has(.setup-gate) .sponsors, body:has(.setup-gate) .premium { position: rela
 .export-progress::-webkit-progress-bar { background: var(--high); }
 .export-progress::-webkit-progress-value { background: var(--accent); transition: width .3s; }
 .export-progress::-moz-progress-bar { background: var(--accent); }
+.export-panel { display: grid; gap: 14px; }
+.ed .top .export-panel .primary { height: 40px; margin: 2px 0 0; font-size: 14px; }
+.popover.export-popover { width: 344px; }
+.export-tabs button { height: 32px; font-size: 13px; font-weight: 500; }
+.export-apps { display: grid; gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
+.export-app { display: grid; grid-template-columns: 40px minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; padding: 8px; border-radius: 10px; text-align: left; transition: background .12s; }
+.export-app:hover:not(:disabled), .export-app[aria-busy=true] { background: var(--high); }
+.export-app:active:not(:disabled) img { transform: scale(.95); }
+.export-app:disabled:not([aria-busy=true]) { opacity: .55; }
+.export-app img { display: block; width: 40px; height: 40px; object-fit: contain; transition: transform .12s; }
+.export-app__plain { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; background: var(--ground); color: var(--text); }
+.export-app__plain .icon { width: 20px; height: 20px; }
+.export-app__name { display: grid; gap: 1px; min-width: 0; }
+.export-app__name b { font-size: 14px; font-weight: 500; color: var(--text); }
+.export-app__name small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.export-app__name small.failed { color: var(--negative); }
+.export-app > .icon { width: 16px; height: 16px; color: var(--muted); }
+.export-app:hover > .icon { color: var(--text); }
+.export-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .export-app, .export-app img { transition: none; } }
 .export-ended { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .export-ended.failed { color: var(--negative); }
 .premium--vacant { align-items: center; gap: 4px; padding: 22px 12px; border: 1px dashed var(--control); border-radius: 12px; }

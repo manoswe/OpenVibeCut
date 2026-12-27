@@ -53,7 +53,7 @@ export const parseStyle = (value: string) => Object.fromEntries(value.split(';')
   return [d.slice(0, at).trim(), d.slice(at + 1).trim()];
 }).filter(([k, v]) => k && v));
 
-export function parse(source: string): Composition {
+export function parse(source: string, includeShortText = false): Composition {
   const scripts = [...source.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   const clips: Clip[] = [], elements: Element[] = [];
   walk(tree(source), (e, clip) => {
@@ -73,7 +73,7 @@ export function parse(source: string): Composition {
     const node = textNode(e);
     const text = node ? textOf(node) : undefined;
     // Single letters belong to letter-by-letter animations, not to the layer list.
-    if (text !== undefined && [...text].length < 2) return;
+    if (!includeShortText && text !== undefined && [...text].length < 2) return;
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     elements.push({
       id, clip: attr(clip, 'id') ?? '',

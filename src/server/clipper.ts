@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { sentences, clock, type Sentence } from './brain.ts';
 import type { Word } from './autocut.ts';
@@ -19,7 +20,7 @@ export interface Streams { video: Stream; audio?: Stream; headers: Record<string
 export interface Source { url: string; id: string; title: string; duration: number; chapters: Chapter[]; heat: Heat[]; words: Word[]; captions: 'platform' | 'none' }
 export interface Wish { clips?: number; least?: number; most?: number }
 export interface Window { start: number; end: number; heat: number; wordsPerSecond: number; first: string }
-/** One picked moment. `hook` is the opening words as spoken; `headline` is the short line shown on screen at the start (written by the agent, optional). */
+/** One picked moment. `hook` is the opening words as spoken; `headline` is the hook line: the strongest line said in the moment, which plays first with its words on screen (optional). */
 export interface Chosen { id: string; start: number; end: number; hook: string; why: string; headline?: string }
 
 /** Only https links; the link is always passed after `--` so it is never read as an option. */
@@ -30,18 +31,19 @@ export function safeLink(link: string) {
   return url.href;
 }
 
-/** A video's title and a picture of it, from its page, for the setup screen. Only YouTube links are read; anything else has neither. Never fatal. */
-export async function previewOf(link: string): Promise<{ title?: string; image?: Buffer }> {
+/** A video's title, its cover and a plain frame from inside it (covers carry writing of their own), for the setup screen. Only YouTube links are read; anything else has neither. Never fatal. */
+export async function previewOf(link: string): Promise<{ title?: string; image?: Buffer; frame?: Buffer }> {
   const url = URL.parse(link);
   const host = url?.hostname.replace(/^(www|m)\./, '');
   const id = host === 'youtu.be' ? url!.pathname.slice(1) : host === 'youtube.com' ? url!.searchParams.get('v') ?? /^\/(?:shorts|live|embed)\/([\w-]{6,})/.exec(url!.pathname)?.[1] : undefined;
   if (!id || !/^[\w-]{6,20}$/.test(id)) return {};
   const get = (u: string) => fetch(u, { signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r : Promise.reject(new Error(String(r.status)))));
-  const [title, image] = await Promise.all([
+  const picture = (...names: string[]): Promise<Buffer | undefined> => names.reduce((before, n) => before.catch(() => get(`https://i.ytimg.com/vi/${id}/${n}.jpg`)), Promise.reject<Response>(new Error('none'))).then(async (r) => Buffer.from(await r.arrayBuffer())).catch(() => undefined);
+  const [title, image, frame] = await Promise.all([
     get(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`).then((r) => r.json()).then((j) => String((j as { title?: unknown }).title ?? '').trim() || undefined, () => undefined),
-    get(`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`).catch(() => get(`https://i.ytimg.com/vi/${id}/hqdefault.jpg`)).then(async (r) => Buffer.from(await r.arrayBuffer()), () => undefined),
+    picture('maxresdefault', 'hqdefault'), picture('maxres2', 'hq720_2', 'hq2'),
   ]);
-  return { title, image };
+  return { title, image, frame };
 }
 
 /** "1:02:03", "12:30", "750" or "750.5" as seconds. */
@@ -159,36 +161,78 @@ const tool = () => {
   return found;
 };
 
-/** Reads what the page publishes about the video. No media is downloaded. */
+/** Where reading a video ahead of the agent stands. The page shows it, and a scan waits for it instead of reading twice. */
+export interface Reading { state: 'reading' | 'done' | 'failed'; at: number; error?: string }
+const READING = 'reading.json', FRESH = 3 * 3600e3;
+export const readingOf = (work: string): Promise<Reading | null> => readFile(join(resolve(work), READING), 'utf8').then((t) => JSON.parse(t) as Reading, () => null);
+
+/** Starts reading as soon as a link is added, while the person still chooses the look. Never throws: the agent's scan tries again. */
+export async function readAhead(work: string, link: string) {
+  const note = (r: Omit<Reading, 'at'>) => writeFile(join(resolve(work), READING), JSON.stringify({ ...r, at: Date.now() })).catch(() => {});
+  await note({ state: 'reading' });
+  try { await readPage(resolve(work), safeLink(link), 'en'); await note({ state: 'done' }); }
+  catch (e) { await note({ state: 'failed', error: (e as Error).message }); }
+}
+
+/** Reads the video, or takes what was read a moment ago when the link was added, then measures it against the wish. No media is downloaded. */
 export async function scan(work: string, link: string, language = 'en', wish: Wish = {}): Promise<Source & { windows: Window[]; fit?: ReturnType<typeof fit> }> {
   const url = safeLink(link);
   const dir = resolve(work);
   await mkdir(dir, { recursive: true });
+  for (let ahead = await readingOf(dir); ahead?.state === 'reading' && Date.now() - ahead.at < 120_000; ahead = await readingOf(dir)) await new Promise((done) => setTimeout(done, 500));
+  const kept = (await readingOf(dir))?.state === 'done' && ['en', 'auto'].includes(language)
+    ? await Promise.all([readFile(join(dir, 'source.json'), 'utf8').then((t) => JSON.parse(t) as Source), stat(join(dir, 'source.json'))]).then(([s, info]) => (s.url === url && Date.now() - info.mtimeMs < FRESH ? s : null), () => null) : null;
+  const source = kept ?? await readPage(dir, url, language), { words } = source;
+  const found = words.length ? windows(words, source.heat, { least: wish.least, most: wish.most }) : [];
+  const measured = words.length ? fit(words, source.heat, wish) : undefined;
+  await writeFile(join(dir, 'candidates.md'), candidatesText(found, source, measured));
+  await writeFile(join(dir, 'wish.json'), JSON.stringify(wish));
+  return { ...source, windows: found, fit: measured };
+}
+
+/** What the page publishes about the video: its details, captions, chapters, replay curve and where its picture and sound are. */
+async function readPage(dir: string, url: string, language: string): Promise<Source> {
   const yt = tool();
   // One extraction gets the metadata and the captions. Exact languages only: a pattern also fetches machine translations, which get rate limited.
-  const staging = join(dir, '.page');
-  await rm(staging, { recursive: true, force: true });
+  // Kept outside the folder, so a folder deleted meanwhile does not come back.
+  const staging = await mkdtemp(join(tmpdir(), 'rv-page-'));
+  try {
   const langs = language === 'auto' ? 'en,en-orig' : `${language},${language}-orig`;
   await run3(yt, ['--ignore-errors', '--skip-download', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', langs, '--sub-format', 'json3', '-o', join(staging, 's'), '--', url]).catch(() => undefined);
   const info = JSON.parse(await readFile(join(staging, 's.info.json'), 'utf8').catch(() => { throw new Error('the page could not be read: it may be private, age-restricted or need a sign-in'); }));
   const file = (await readdir(staging)).filter((f) => f.endsWith('.json3')).sort((a, b) => Number(/-orig\./.test(b)) - Number(/-orig\./.test(a)))[0];
   const words = file ? parseCaptions(await readFile(join(staging, file), 'utf8')) : [];
-  await rm(staging, { recursive: true, force: true });
   const source: Source = {
     url, id: String(info.id ?? ''), title: String(info.title ?? 'Untitled'), duration: Number(info.duration ?? 0),
     chapters: ((info.chapters ?? []) as { start_time: number; end_time: number; title: string }[]).map((c) => ({ start: c.start_time, end: c.end_time, title: c.title })),
     heat: ((info.heatmap ?? []) as { start_time: number; end_time: number; value: number }[]).map((h) => ({ start: h.start_time, end: h.end_time, value: h.value })),
     words, captions: words.length ? 'platform' : 'none',
   };
-  const found = words.length ? windows(words, source.heat, { least: wish.least, most: wish.most }) : [];
   await writeFile(join(dir, 'source.json'), JSON.stringify(source));
   const direct = streamsOf(info);
   if (direct) await writeFile(join(dir, 'streams.json'), JSON.stringify(direct)); else await rm(join(dir, 'streams.json'), { force: true });
   if (words.length) await writeFile(join(dir, 'transcript.md'), transcript(source));
-  await writeFile(join(dir, 'candidates.md'), candidatesText(found, source, words.length ? fit(words, source.heat, wish) : undefined));
-  await writeFile(join(dir, 'wish.json'), JSON.stringify(wish));
-  return { ...source, windows: found, fit: words.length ? fit(words, source.heat, wish) : undefined };
+  return source;
+  } finally { await rm(staging, { recursive: true, force: true }); }
 }
+
+/** The longest hook line, in characters: about eight seconds of speech. */
+const HOOK_CHARS = 160;
+/** A person's own say on the picks: which to keep, another hook line, or a start and end moved to another sentence. */
+export function editPicks(picks: Chosen[], wanted: { id?: unknown; start?: unknown; end?: unknown; headline?: unknown }[], words: Word[] = []): Chosen[] {
+  return picks.flatMap((p) => {
+    const mine = wanted.find((w) => String(w?.id) === p.id);
+    if (!mine) return [];
+    const start = Number.isFinite(Number(mine.start ?? NaN)) ? Number(mine.start) : p.start, end = Number.isFinite(Number(mine.end ?? NaN)) ? Number(mine.end) : p.end;
+    if (end - start < 5 || end - start > 180) throw new Error(`clip ${p.id} would be ${Math.max(0, Math.round(end - start))} s: keep it between 5 and 180 s`);
+    // The opening words tell the cut where to open, so they follow the start.
+    const said = words.filter((w) => w.start >= start - 0.05).slice(0, 9).map((w) => w.text).join(' ').replace(/>>\s*/g, '');
+    const headline = String(mine.headline ?? p.headline ?? '').replace(/[|\s]+/g, ' ').trim().slice(0, HOOK_CHARS);
+    const { headline: _, ...rest } = p;
+    return [{ ...rest, start, end, ...(Math.abs(start - p.start) > 0.05 && said && { hook: said.replace(/\|/g, '/') }), ...(headline && { headline }) }];
+  });
+}
+export const picksText = (picks: Chosen[]) => picks.map((p) => [`${p.id} ${+p.start.toFixed(2)}-${+p.end.toFixed(2)}`, p.hook, p.why, ...(p.headline ? [p.headline] : [])].join(' | ')).join('\n') + '\n';
 
 export function candidatesText(found: Window[], source: Pick<Source, 'heat' | 'captions'>, measured?: ReturnType<typeof fit>) {
   if (source.captions === 'none') return 'This video publishes no captions. Run `clip <dir> listen` to hear the audio (audio only, small), then read transcript.md.\n';
@@ -222,10 +266,10 @@ export function readPicks(text: string): Chosen[] {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((line, n) => {
     const [head, hook = '', why = '', headline = ''] = line.split('|').map((p) => p.trim());
     const m = /^(?:(\S+)\s+)?([\d:.]+)\s*[-–]\s*([\d:.]+)$/.exec(head);
-    if (!m) throw new Error(`pick ${n + 1}: write it as  01 12:30-13:20 | opening words | why | headline (optional)`);
+    if (!m) throw new Error(`pick ${n + 1}: write it as  01 12:30-13:20 | opening words | why | hook line, as spoken (optional)`);
     const start = seconds(m[2]), end = seconds(m[3]);
     if (end - start < 5 || end - start > 180) throw new Error(`pick ${n + 1}: ${Math.round(end - start)} s is not a short (5 to 180 s)`);
-    return { id: (m[1] ?? String(n + 1)).replace(/[^\w-]/g, '').padStart(2, '0'), start, end, hook, why, ...(headline && { headline: headline.slice(0, 80) }) };
+    return { id: (m[1] ?? String(n + 1)).replace(/[^\w-]/g, '').padStart(2, '0'), start, end, hook, why, ...(headline && { headline: headline.slice(0, HOOK_CHARS) }) };
   });
 }
 
@@ -249,15 +293,40 @@ export function openAt(heard: { text: string; start: number; end: number }[], ho
   return Math.max(0, best ? best.start - 0.12 : planned - 0.15);
 }
 
+const bareWord = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, '');
+/** Where a line is said among the heard words, by its words. Published captions and our own hearing differ in a word or two, so most of them must match, not all.
+ *  Looks from `after` seconds on, and takes the best match, the first of equals. */
+export function findLine(heard: { text: string; start: number; end: number }[], line: string, after = 0): { start: number; end: number } | null {
+  const want = line.split(/\s+/).map(bareWord).filter(Boolean), words = heard.filter((w) => w.start >= after - 0.05).map((w) => ({ ...w, bare: bareWord(w.text) })).filter((w) => w.bare);
+  if (!want.length) return null;
+  let best: { score: number; from: number; to: number } | null = null;
+  for (let i = 0; i < words.length; i++) {
+    // Walks both lines together, allowing a word missed or added on either side.
+    let at = i, hits = 0, first = -1, last = -1;
+    for (const w of want) {
+      const found = words.slice(at, at + 3).findIndex((x) => x.bare === w);
+      if (found < 0) continue;
+      at += found; if (first < 0) first = at; last = at; hits++; at++;
+    }
+    const score = hits / want.length;
+    // Of two equal finds, the shorter one: a repeated word just before the line is not its start.
+    if (first === i && (!best || score > best.score + 1e-6 || (score > best.score - 1e-6 && last <= best.to && last - first < best.to - best.from))) best = { score, from: first, to: last };
+  }
+  return best && best.score >= (want.length <= 3 ? 1 : 0.7) ? { start: words[best.from].start, end: words[best.to].end } : null;
+}
+
 /** Seconds into the clip where it ends: the end of the sentence nearest the planned end, within a few seconds, else the plan. */
 export function closeAt(heard: { text: string; start: number; end: number }[], planned: number) {
   const ends = heard.filter((w) => /[.!?]$/.test(w.text) && Math.abs(w.end - planned) <= 6);
   const best = ends.sort((a, b) => Math.abs(a.end - planned) - Math.abs(b.end - planned))[0];
-  return best ? best.end + 0.15 : planned + 0.2;
+  if (!best) return planned + 0.2;
+  // The next sentence may follow at once: its first word is never let in.
+  const next = heard.find((w) => w.start >= best.end - 0.01 && w !== best);
+  return Math.min(best.end + 0.15, Math.max(best.end, (next?.start ?? Infinity) - 0.03));
 }
 export const rangeArgs = (url: string, pick: Chosen, out: string, duration: number) => [
   '--download-sections', `*${Math.max(0, pick.start - PAD).toFixed(2)}-${Math.min(duration || Infinity, pick.end + PAD).toFixed(2)}`, '--force-keyframes-at-cuts',
-  '--concurrent-fragments', '4', '-f', 'bv*[height<=1080][protocol=https][vcodec^=avc1]+ba[protocol=https][format_note!*=dubbed?]/bv*[height<=1080][protocol=https]+ba[protocol=https][format_note!*=dubbed?]/bv*[height<=1080]+ba[format_note!*=dubbed?]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--ffmpeg-location', FFMPEG, '-o', out, '--', url,
+  '--concurrent-fragments', '4', '-f', 'bv*[height<=1080][protocol=https][vcodec^=avc1]+ba[protocol=https][format_note!*=?dubbed]/bv*[height<=1080][protocol=https]+ba[protocol=https][format_note!*=?dubbed]/bv*[height<=1080]+ba[format_note!*=?dubbed]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--ffmpeg-location', FFMPEG, '-o', out, '--', url,
 ];
 
 /** Refuses a list of picks that would make two clips write into one folder or cut the same seconds twice. */
@@ -324,7 +393,9 @@ export async function fetchPicks(work: string, picks: Chosen[], say: (line: stri
   };
   const made: string[] = [];
   const failed: Fetched['failed'] = [];
-  let editing: Promise<void> = Promise.resolve();
+  // Two clips are edited side by side where the computer has room for it; hearing one leaves most of its cores idle.
+  const lanes: Promise<void>[] = Array.from({ length: availableParallelism() >= 8 && totalmem() >= 12 * 2 ** 30 ? 2 : 1 }, () => Promise.resolve());
+  let next = 0;
   const queue = [...picks];
   // What the person chose on the setup page is saved beside the long video's notes; it decides every part of the edit.
   const { cleanSettings, resolve: resolveEdit, clipStyle } = await import('./clipStyles.ts');
@@ -381,7 +452,9 @@ export async function fetchPicks(work: string, picks: Chosen[], say: (line: stri
         if (edit) await writeFile(join(project, 'production', 'clipstyle.json'), JSON.stringify({ id: edit.id, ...(chosenSettings !== undefined && { settings: chosenSettings }) }));
         else if (where.style) await writeFile(join(project, 'production', 'style.json'), JSON.stringify({ id: where.style }));
         await writeFile(join(project, 'production', 'clip.json'), JSON.stringify({ ...(where.prefix && { group: where.prefix }), source: source.url, id: p.id, start: p.start, end: p.end, hook: p.hook, ...(p.headline && { headline: p.headline }) }));
-        await writeFile(join(project, 'production', 'clip.md'), `# Clip ${p.id}\n\nFrom ${source.title} (${source.url}), ${clock(p.start)}–${clock(p.end)} (the file holds ${PAD} s extra each side).\n\nHook: ${p.hook}\n\nWhy: ${p.why}\n`);
+        await writeFile(join(project, 'production', 'clip.md'), `# Clip ${p.id}\n\nFrom ${source.title} (${source.url}), ${clock(p.start)}–${clock(p.end)} (the file holds ${PAD} s extra each side).\n\nOpens on: ${p.hook}\n\nWhy: ${p.why}\n${p.headline ? `\nHook line: ${p.headline}\n` : ''}`);
+        const named = p.headline?.replaceAll('*', '');
+        if (named) await import('./title.ts').then((t) => t.setTitle(project, named.length > 60 ? `${named.slice(0, 60).replace(/\s+\S*$/, '')}…` : named)).catch(() => {});
         made.push(project);
         await mark(p.id, { state: 'editing', project });
         say(`clip ${p.id} cut: ${project}`);
@@ -392,19 +465,19 @@ export async function fetchPicks(work: string, picks: Chosen[], say: (line: stri
         say(`clip ${p.id} failed: ${message}`);
         continue;
       } finally { await rm(temporary, { force: true }); }
-      // The cut becomes an edit: pauses and fillers out, punch-ins, hook title, then running captions. One at a time, as recognising speech is heavy.
-      const pick = p;
-      editing = editing.then(async () => {
+      // The cut becomes an edit: pauses and fillers out, punch-ins, hook title, then running captions.
+      const pick = p, lane = next++ % lanes.length;
+      lanes[lane] = lanes[lane].then(async () => {
         let note = '';
         try { note = await dress(project, pick.hook, home, where.template, edit); } catch (error) { note = (error as Error).message; }
         // The job file the agent finishes the clip from. A clip the app could not edit says how to make the cut by hand.
         try {
           const { queueEdit } = await import('./agentJobs.ts');
           const { projectStyle } = await import('./styles.ts');
-          const applied = edit ? `${edit.name} edit, already applied by the app (${[edit.hook && 'headline', edit.captions && 'captions', edit.punch !== 'off' && 'punch-ins', edit.move !== 'static' && 'camera moves', edit.transitions.length && 'transitions', (edit.whoosh || edit.boom) && 'sound effects'].filter(Boolean).join(', ') || 'cuts only'}). ${edit.brief}` : '';
+          const applied = edit ? `${edit.name} edit, already applied by the app (${[edit.hook && 'the hook line first', edit.captions && 'captions', edit.punch !== 'off' && 'punch-ins', edit.move !== 'static' && 'camera moves', edit.transitions.length && 'transitions', (edit.whoosh || edit.boom) && 'sound effects'].filter(Boolean).join(', ') || 'cuts only'}). ${edit.brief}` : '';
           await queueEdit(home, project.slice(home.length + 1), await projectStyle(project), {
             brief: [applied, where.brief ?? ''].filter(Boolean).join('\n'),
-            clip: { template: where.template || edit?.captions || undefined, sound: edit ? edit.whoosh || edit.boom : undefined, ...(note && { raw: { reason: note, from: Math.min(PAD, pick.start), to: Math.min(PAD, pick.start) + pick.end - pick.start } }) },
+            clip: { template: where.template || edit?.captions || undefined, sound: edit ? edit.whoosh || edit.boom : undefined, guide: edit?.guide, ...(note && { raw: { reason: note, from: Math.min(PAD, pick.start), to: Math.min(PAD, pick.start) + pick.end - pick.start } }) },
           });
         } catch { /* the clip stands without its job file */ }
         await mark(pick.id, { state: 'done', project, ...(note && { error: note }) });
@@ -413,7 +486,7 @@ export async function fetchPicks(work: string, picks: Chosen[], say: (line: stri
     }
   };
   await Promise.all(Array.from({ length: Math.min(at, picks.length) }, worker));
-  await editing;
+  await Promise.all(lanes);
   await saving;
   return { made: made.sort(), failed };
 }
@@ -444,8 +517,12 @@ export async function dress(project: string, hook: string, home: string, templat
   } catch { /* the saved look */ }
   // A clip style sets the punch-ins, and its hook is drawn from the spoken words instead of a title box.
   if (recipe) settings = { ...settings, cuts: { ...settings.cuts, punch: recipe.punch, punchScale: recipe.punchScale, ...(recipe.cleanup ? {} : { fillers: false, gap: 1.5 }) } };
+  // The picture is looked at while the sound is being heard: they use different parts of the computer.
+  const { cameraCuts, faceTrack } = await import('./reframe.ts');
+  const file = join(project, 'assets', 'clip.mp4');
+  const looking = { cameras: cameraCuts(file).catch((): number[] => []), faces: faceTrack(file).catch(() => undefined) };
   // A clip is cut to exactly the moment that was picked, on word edges: the padding either side is there for the cut, not to be heard.
-  const picked = await readFile(join(project, 'production', 'clip.json'), 'utf8').then((t) => JSON.parse(t) as { start: number; end: number; hook?: string; headline?: string }).catch(() => null);
+  const picked = await readFile(join(project, 'production', 'clip.json'), 'utf8').then((t) => JSON.parse(t) as { start: number; end: number; hook?: string; headline?: string; spans?: string; fixes?: { heard: string; said: string }[] }).catch(() => null);
   try {
     if (picked) {
       const { cutTo } = await import('./autocut.ts');
@@ -453,10 +530,20 @@ export async function dress(project: string, hook: string, home: string, templat
       // The published captions can be a second or two off. The clip opens where the picked opening words are actually said.
       const { recogniseOnce } = await import('./autocut.ts');
       const heard = await recogniseOnce(join(project, 'assets', 'clip.mp4'), settings).catch(() => []);
+      const cameras = await looking.cameras;
       const length = await lengthOf(join(project, 'assets', 'clip.mp4'));
-      const open = openAt(heard, picked.hook, picked.start - from), wanted = Math.max(open + 5, closeAt(heard, picked.end - from));
-      const close = length ? Math.min(wanted, length - 0.05) : wanted;
-      await cutTo(project, `clip.mp4 ${open.toFixed(2)}-${close.toFixed(2)}`, settings, recipe?.shot ?? 3.5);
+      // The agent may have re-cut the clip since (clipEdit.ts): its own spans then stand.
+      let spans = picked.spans;
+      if (!spans) {
+        const open = openAt(heard, picked.hook, picked.start - from), wanted = Math.max(open + 5, closeAt(heard, picked.end - from));
+        const close = length ? Math.min(wanted, length - 0.05) : wanted;
+        spans = `clip.mp4 ${open.toFixed(2)}-${close.toFixed(2)}`;
+      }
+      // The hook: that line plays first, then the clip starts. A line that already opens the clip is not said twice.
+      const opens = Number(/\s([\d.]+)-/.exec(spans)?.[1] ?? 0), line = recipe?.hook && picked.headline ? findLine(heard, picked.headline) : null;
+      const { COLD_SECONDS } = await import('./clipStyles.ts');
+      if (line && line.start - opens > 1.5 && line.end - line.start <= COLD_SECONDS) spans = `clip.mp4 ${(line.start - 0.02).toFixed(2)}-${(line.end - 0.02).toFixed(2)} +0.18; ${spans}`;
+      await cutTo(project, spans, settings, recipe?.shot ?? 3.5, cameras);
     } else await autocut(project, 'assets/clip.mp4', recipe ? '' : hook.slice(0, 90), undefined, settings);
   } catch (error) { return (error as Error).message; }
   // A wide recording in a tall frame: each shot moves across to whoever is speaking.
@@ -464,10 +551,18 @@ export async function dress(project: string, hook: string, home: string, templat
     // The project's player is brought up to date first: zooms aim at the speaker only in the current one.
     const { copyFile } = await import('node:fs/promises');
     await copyFile(new URL('../../templates/starter/assets/fx.js', import.meta.url), join(project, 'assets', 'fx.js')).catch(() => {});
-    const { reframe } = await import('./reframe.ts'); await reframe(project);
+    const { reframe } = await import('./reframe.ts');
+    const { pictureBox } = await import('./clipStyles.ts');
+    const { readRoot } = await import('./composition.ts');
+    const box = recipe ? pictureBox(readRoot(await readFile(join(project, 'index.html'), 'utf8')), recipe.treatment) : undefined;
+    await reframe(project, 'clip.mp4', { faces: looking.faces, box });
   } catch { /* the middle of the picture */ }
   // The cut stands even if captions cannot be made.
-  if (captions !== null || !recipe) try { await generate(project, { settings, source: ['assets/clip.mp4'] }); } catch (error) { return `cut, but no captions: ${(error as Error).message}`; }
+  if (captions !== null || !recipe) try {
+    const { coldEnd } = await import('./clipStyles.ts');
+    const cold = coldEnd(await readFile(join(project, 'compositions/cut.html'), 'utf8'));
+    await generate(project, { settings, source: ['assets/clip.mp4'], ...(cold && { breaks: [cold] }), fixes: picked?.fixes });
+  } catch (error) { return `cut, but no captions: ${(error as Error).message}`; }
   if (recipe) try { await finish(project, recipe); } catch (error) { return `cut, but the ${recipe.name} edit stopped: ${(error as Error).message}`; }
   return '';
 }
@@ -475,26 +570,21 @@ export async function dress(project: string, hook: string, home: string, templat
 /** Where a restyle of one long video's clips stands, written beside its notes so the page can show it. */
 export interface Restyle { total: number; done: number; error?: string; at: number }
 
-/** Puts other settings on every clip made from one long video. The cuts stay; captions, hook, camera, transitions and sounds are redone. */
+/** Puts other settings on every clip made from one long video. The cuts and the agent's graphics, B-roll and highlights stay; captions, hook, camera, colour and sounds are redone. */
 export async function restyleClips(home: string, folder: string, settings: import('./clipStyles.ts').ClipSettings, clips: string[]) {
   const state = join(home, folder, 'restyle.json');
   const save = (r: Restyle) => writeFile(state, JSON.stringify(r));
   const run: Restyle = { total: clips.length, done: 0, at: Date.now() };
   await save(run);
   const { resolve: resolveEdit } = await import('./clipStyles.ts');
-  const { readRoot, removeSound } = await import('./composition.ts');
-  const { rm } = await import('node:fs/promises');
   const edit = resolveEdit(settings);
   for (const name of clips) {
     const project = join(home, name);
     try {
-      const picked = await readFile(join(project, 'production', 'clip.json'), 'utf8').then(JSON.parse, () => ({}));
-      for (const f of ['compositions/captions.html', 'compositions/effects.html']) await rm(join(project, f), { force: true });
-      let index = await readFile(join(project, 'index.html'), 'utf8');
-      for (const x of readRoot(index).sounds) if (x.id.startsWith('sfx-')) index = removeSound(index, x.id);
-      await writeFile(join(project, 'index.html'), index);
       await writeFile(join(project, 'production', 'clipstyle.json'), JSON.stringify({ id: edit.id, settings }));
-      const problem = await dress(project, String(picked.hook ?? ''), home, undefined, edit);
+      // The agent's own edit is tied to the words, so it is laid again over the new look.
+      const { applyEdit } = await import('./clipEdit.ts');
+      const { problem } = await applyEdit(project, home, edit);
       if (problem) run.error = problem;
     } catch (error) { run.error = (error as Error).message; }
     run.done++;

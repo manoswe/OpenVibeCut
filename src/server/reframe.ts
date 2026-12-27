@@ -18,7 +18,7 @@ type Box = { x: number; y: number; w: number; h: number; energy: number };
  * computer (faces.ts); where it cannot be installed (offline on first use), a Mac falls back to its own face finder.
  * Undefined when neither works, and the speaker is then found from skin that moves.
  */
-async function faceTrack(file: string): Promise<Box[][] | undefined> {
+export async function faceTrack(file: string): Promise<Box[][] | undefined> {
   if (process.env.RV_NO_FACES) return undefined;
   try {
     const faces = await track(file, { fps: FACE_FPS });
@@ -115,8 +115,15 @@ export function placeFor(x: number, source: { width: number; height: number }, f
   return Math.round(Math.min(1, Math.max(0, (x - seen / 2) / (1 - seen))) * 1000) / 10;
 }
 
+/** When the recording itself changes camera, in seconds: each camera needs a framing of its own. */
+export async function cameraCuts(file: string): Promise<number[]> {
+  const { execFile } = await import('node:child_process');
+  const text: string = await new Promise((done) => execFile(FFMPEG, ['-hide_banner', '-i', file, '-an', '-vf', "scale=320:-2,select='gt(scene,0.18)',showinfo", '-f', 'null', '-'], { maxBuffer: 1 << 26, timeout: 120000 }, (e, _, err) => done(e ? '' : String(err))));
+  return [...text.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1])).filter((t) => t > 0);
+}
+
 /** Moves every shot of a tall cut across to its speaker. Returns how many shots moved. */
-export async function reframe(root: string, take = 'clip.mp4') {
+export async function reframe(root: string, take = 'clip.mp4', given: { faces?: Promise<Box[][] | undefined>; box?: { width: number; height: number } } = {}) {
   const file = join(root, 'compositions/cut.html');
   let cut = await readFile(file, 'utf8');
   const index = await readFile(join(root, 'index.html'), 'utf8');
@@ -124,7 +131,7 @@ export async function reframe(root: string, take = 'clip.mp4') {
   if (!frame || Number(frame[1]) >= Number(frame[2])) return 0;
   const stdout = await run(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(root, 'assets', take)]).then(String, () => '');
   let [sw, sh] = String(stdout).trim().split(',').map(Number);
-  const track = await faceTrack(join(root, 'assets', take));
+  const track = await (given.faces ?? faceTrack(join(root, 'assets', take)));
   const all = track ? [] : await frames(join(root, 'assets', take));
   if (!(sw > 0 && sh > 0)) { sw = 16; sh = 9; }
   let moved = 0;
@@ -134,16 +141,17 @@ export async function reframe(root: string, take = 'clip.mp4') {
     const from = Number(/data-media-start="([\d.]+)"/.exec(tag)?.[1]), long = Number(/data-duration="([\d.]+)"/.exec(tag)?.[1]);
     return [tag, Number.isFinite(from) && long > 0 ? (track ? speakerIn(track, from, from + long) : subject(all, from, from + long)) : undefined] as const;
   }));
-  // One place for the whole clip when the speaker barely moves, so the frame does not twitch from shot to shot.
+  // A small sway is not a move: one place for the whole clip when the speaker barely moves, so the frame does not twitch from shot to shot.
   const found = [...spots.values()].filter((p): p is { x: number; y: number } => p !== undefined);
   const pick = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)];
   const middle = found.length ? { x: pick(found.map((p) => p.x)), y: pick(found.map((p) => p.y)) } : undefined;
-  const frameShape = { width: Number(frame[1]), height: Number(frame[2]) }, seenWide = Math.min(1, (frameShape.width / frameShape.height) / (sw / sh));
+  // The picture may fill the frame or sit in a box of its own shape on a page.
+  const frameShape = given.box ?? { width: Number(frame[1]), height: Number(frame[2]) }, seenWide = Math.min(1, (frameShape.width / frameShape.height) / (sw / sh));
   cut = cut.replace(/<video id="([^"]+)-footage"[^>]*>/g, (tag, shot: string) => {
     if (!spots.has(tag)) return tag;
     let p = spots.get(tag) ?? middle;
     if (!p) return tag;
-    if (middle && Math.abs(p.x - middle.x) < 0.12) p = { x: middle.x, y: Math.abs(p.y - middle.y) < 0.1 ? middle.y : p.y };
+    if (middle && Math.abs(p.x - middle.x) < Math.min(0.12, seenWide * 0.16)) p = { x: middle.x, y: Math.abs(p.y - middle.y) < 0.1 ? middle.y : p.y };
     moved++;
     const at = placeFor(p.x, { width: sw, height: sh }, frameShape);
     // Where the face lands in the tall frame, so a zoom or a punch-in goes towards it and not towards the middle of the picture.

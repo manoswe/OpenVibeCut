@@ -25,3 +25,7 @@ Do not present a modified version as the original. Mark it clearly as changed.
 ## Name and logo (section 7(e))
 
 No rights are granted to use the "OpenVibeCut" name or logo as the name or brand of your work. Using the name in the credit above is allowed and required.
+
+## Other companies' names and logos
+
+The export menu shows the icons of Final Cut Pro (Apple Inc.), Premiere Pro (Adobe Inc.) and DaVinci Resolve (Blackmagic Design Pty. Ltd.) only to say which app a file opens in. They are trademarks of their owners and are not covered by this project's licence. OpenVibeCut is not affiliated with or endorsed by them. The files are in `src/studio/logos`.

@@ -33,7 +33,8 @@ import * as music from './music.ts';
 import { getDownloader } from './getDownloader.ts';
 import { forget as forgetInstagram, signedIn } from './instagram.ts';
 import { generate as generateCaptions } from './subtitles.ts';
-import { readPicks, type FetchState } from './clipper.ts';
+import { spokenLines } from './brain.ts';
+import { checkPicks, editPicks, picksText, readAhead, readingOf, readPicks, type FetchState } from './clipper.ts';
 import { cleanSettings, type ClipSettings } from './clipStyles.ts';
 import { ALL } from '../captions/catalogue.ts';
 import { createProject, createFromShots, FONT } from './starter.ts';
@@ -48,6 +49,8 @@ import { CLI } from './pkg.ts';
 // The homepage: every video in one folder, each opened as its own studio under /p/<name>/.
 export interface Scene { name: string; start: number; duration: number }
 export interface ProjectCard {
+  /** Clips only: how far across its wide picture the first shot looks, in percent, and the line over its opening. */
+  focus?: number; headline?: string;
   name: string; title: string; width: number; height: number; duration: number; modified: number; sound: boolean; scenes: Scene[];
   agents: { name: string; role: string; working: boolean }[]; tasks: { done: number; total: number }; approvals: string[]; waiting: number; platforms: Platform[]; style?: string;
   /** Set while the video is being exported. */
@@ -62,7 +65,11 @@ export interface ClippingCard {
   /** Where the work is: waiting for an agent, reading, choosing, waiting for the person's yes, cutting, finishing, done. */
   stage: 'setup' | 'connect' | 'reading' | 'choosing' | 'review' | 'cutting' | 'finishing' | 'done';
   /** The moments the agent chose, shown for approval before anything is cut. */
-  picks: { id: string; start: number; end: number; hook: string; why: string }[]; duration: number;
+  picks: { id: string; start: number; end: number; hook: string; why: string; headline?: string }[]; duration: number;
+  /** Reading the video, begun as soon as the link was added. */
+  reading?: { state: 'reading' | 'done' | 'failed'; error?: string }; words: number;
+  /** There is a plain frame of the video to show the look on. */
+  frame: boolean;
   /** The edit style and caption look the clips have, and a change to them that is under way. */
   settings: import('./clipStyles.ts').ClipSettings; format: '9:16' | '16:9'; thumb: boolean; restyling?: { done: number; total: number; error?: string };
   /** Clips that could not be cut, and why. The agent retries them; the page shows them so nothing fails silently. */
@@ -71,6 +78,8 @@ export interface ClippingCard {
 export interface Export { project: string; title?: string; file: string; size: number; time: number }
 export interface Trashed { entry: string; name: string; title?: string; time: number; kind: 'project' | 'export'; project?: string; size: number; video?: { width: number; height: number; duration: number } }
 export interface Overview { folder: string; cli: string; references: string[]; projects: ProjectCard[]; clippings: ClippingCard[]; exports: Export[]; trash: Trashed[] }
+/** The look and shape the last long video was clipped with. */
+const LAST_CLIP = '.clip-look.json';
 const NAME = /^[A-Za-z0-9][\w-]{0,40}$/;
 const RENDER = /^[\w][\w .()-]{0,120}\.(mp4|webm|mov|gif)$/;
 const STARTER = fileURLToPath(new URL('../../templates/starter', import.meta.url));
@@ -78,6 +87,15 @@ const STARTER = fileURLToPath(new URL('../../templates/starter', import.meta.url
 /** A folder name made from the first words of a brief. */
 export const nameFrom = (brief: string) => brief.toLowerCase().replace(/https?:\/\/\S+/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
   .filter((w) => w && !['a', 'an', 'the', 'for', 'of', 'to', 'video', 'make', 'create', 'second', 'seconds'].includes(w) && !/^\d+$/.test(w)).slice(0, 3).join('-').slice(0, 32) || 'untitled';
+
+/** The picture that stands for a clip: a moment into its first shot after the hook that is framed on a face, and how far across that face is. */
+async function clipFace(root: string) {
+  const cut = await readFile(join(root, 'compositions/cut.html'), 'utf8').catch(() => '');
+  return [...cut.matchAll(/<video id="cut-s\d+-footage"[^>]*>/g)].flatMap(([tag]) => {
+    const from = /data-media-start="([\d.]+)"/.exec(tag)?.[1], across = /object-position:([\d.]+)%/.exec(tag)?.[1];
+    return from !== undefined && across !== undefined ? [{ at: +(Number(from) + 0.6).toFixed(2), focus: Number(across) }] : [];
+  }).sort((a, b) => a.at - b.at)[0];
+}
 
 export async function startHub(directory: string, port = 4500) {
   const home = resolve(directory);
@@ -111,7 +129,10 @@ export async function startHub(directory: string, port = 4500) {
       name, title: await titleOf(root), width: index.width, height: index.height, duration: index.duration, modified: Math.max(...stamps), sound: !!index.audio, scenes, agents,
       tasks: { done: tasks.filter((t) => t.status === 'done').length, total: tasks.length }, approvals: tasks.filter((t) => t.status === 'review').map((t) => t.title),
       waiting: (await requests(root)).length - (await readCount(root)),
-      group: (await readFile(join(root, 'production/clip.json'), 'utf8').then(JSON.parse, () => ({}))).group,
+      ...(await readFile(join(root, 'production/clip.json'), 'utf8').then(async (t) => {
+        const clip = JSON.parse(t);
+        return { group: clip.group, headline: clip.headline?.replaceAll('*', ''), focus: (await clipFace(root))?.focus };
+      }).catch(() => ({}))),
       style: (await styles.read((await readFile(join(root, 'production/style.json'), 'utf8').then(JSON.parse, () => ({}))).id ?? '').catch(() => undefined))?.name,
       platforms: cleanPlatforms((await readFile(join(root, 'production/platforms.json'), 'utf8').then(JSON.parse, () => ({}))).platforms),
     };
@@ -139,14 +160,23 @@ export async function startHub(directory: string, port = 4500) {
       const failed = fetched.filter(([, f]) => f.state === 'failed').map(([id, f]) => ({ id, error: String(f.error ?? 'unknown error') }));
       const step = here.state === 'working' ? here.step : undefined;
       const asked = step && /^ask:\s*([\s\S]*)$/i.exec(step);
-      const [question, ...choices] = asked ? asked[1].split('|').map((s) => s.trim()).filter(Boolean) : [];
+      const [said, ...offered] = asked ? asked[1].split('|').map((s) => s.trim()).filter(Boolean) : [];
+      const clips = projects.filter((p) => p.group === name).map((p) => p.name).sort();
+      // Picks need a yes before anything is cut. The file itself is the question: an agent whose "ask:" was lost, or was
+      // worded the same as last time, still gets its answer. Once clips exist, or it says it is cutting, this is over.
+      const answer = await json('answered.json') as { question?: string; yes?: boolean; at?: number };
+      const chosen = picks.length ? Math.floor((await stat(join(root, 'picks.txt')).catch(() => null))?.mtimeMs ?? 0) : 0;
+      const open = picks.length > 0 && !clips.length && !fetched.length && !/^cutting/i.test(step ?? '');
+      const unanswered = open && Number(answer.at ?? 0) < chosen;
+      const question = said || (unanswered ? `Make ${picks.length === 1 ? 'this clip' : `these ${picks.length} clips`}?` : undefined), choices = said ? offered : [];
       // A question the person has already answered stays marked, even after a reload.
-      const sent = !!question && (await json('answered.json')).question === question;
+      const sent = !!question && !unanswered && answer.question === question;
       return {
         name, url: String(meta.url ?? ''), title: String(meta.title || source.title || (URL.parse(String(meta.url ?? ''))?.hostname ?? name)), created: Number(meta.created ?? 0), state: here.state,
         step: asked ? undefined : step, asking: question ? { question, choices, sent } : undefined, wish: meta.wish ?? {},
-        clips: projects.filter((p) => p.group === name).map((p) => p.name).sort(), picks, duration: Number(source.duration ?? 0),
-        settings: cleanSettings(meta.settings), format: meta.format === '16:9' ? '16:9' : '9:16', thumb: existsSync(join(root, 'thumb.jpg')),
+        clips, picks, duration: Number(source.duration ?? 0),
+        settings: cleanSettings(meta.settings), format: meta.format === '16:9' ? '16:9' : '9:16', thumb: existsSync(join(root, 'thumb.jpg')), frame: existsSync(join(root, 'frame.jpg')),
+        reading: await readingOf(root).then((r) => (r ? { state: r.state === 'reading' && Date.now() - r.at > 120_000 ? 'failed' as const : r.state, error: r.error } : undefined)), words: Array.isArray(source.words) ? source.words.length : 0,
         restyling: await (async () => {
           const r = (await json('restyle.json')) as { total?: number; done?: number; error?: string; at?: number };
           const total = r.total ?? 0, done = r.done ?? 0;
@@ -155,10 +185,14 @@ export async function startHub(directory: string, port = 4500) {
           return total && done >= total && r.error ? { done: total, total, error: r.error } : undefined;
         })(),
         stage: meta.setup ? 'setup' : !source.title && !source.url ? (!['listening', 'working'].includes(homeAgent.state) && !['listening', 'working'].includes(here.state) ? 'connect' : 'reading')
+          // Read ahead by the app, but nobody is there to choose yet.
+          : !picks.length && ![homeAgent.state, here.state].some((s) => s !== 'offline') ? 'connect'
           : !picks.length ? 'choosing'
           : question && !sent ? 'review'
+          // They asked for other moments: the old list stays until the agent writes a new one.
+          : open && answer.yes === false ? 'choosing'
           : fetched.length ? (pending ? 'cutting' : here.state === 'working' ? 'finishing' : 'done')
-          : projects.filter((p) => p.group === name).length < picks.length ? 'cutting'
+          : clips.length < picks.length ? 'cutting'
           : here.state === 'working' ? 'finishing' : 'done',
         failed,
       } satisfies ClippingCard;
@@ -375,7 +409,7 @@ export async function startHub(directory: string, port = 4500) {
     }
     if (path === '/api/setup' && req.method !== 'POST') return json(res, 200, await setup(home));
     if (path === '/api/models' && req.method !== 'POST') return json(res, 200, { root: cacheRoot(), places: await locations(), held: await held(), engines: await captionEngines() });
-    if (path === '/api/clip-styles') { const m = await import('./clipStyles.ts'); return json(res, 200, { recipes: m.CLIP_STYLES.map((r) => ({ id: r.id, name: r.name, note: r.note, settings: m.settingsOf(r) })), hooks: [...m.HOOKS.map(([id, name]) => ({ id, name, top: true })), ...ALL.filter((x) => !x.flow && !m.HOOKS.some(([id]) => id === x.id)).map((x) => ({ id: x.id, name: x.name, top: false }))], transitions: m.TRANSITIONS.map(({ id, name, note }) => ({ id, name, note })) }); }
+    if (path === '/api/clip-styles') { const m = await import('./clipStyles.ts'); return json(res, 200, { recipes: m.CLIP_STYLES.map((r) => ({ id: r.id, name: r.name, note: r.note, settings: m.settingsOf(r), treatment: r.treatment })), hooks: m.HOOKS.map(([id, name]) => ({ id, name, top: true })), transitions: m.TRANSITIONS.map(({ id, name, note }) => ({ id, name, note })) }); }
     if (path === '/api/caption-templates' && req.method !== 'POST') return json(res, 200, { builtin: TEMPLATES, mine: await looks.mine(home), active: (await captionSettings()).template });
     const brandFile = /^\/api\/brand\/file\/([^/]+)$/.exec(path);
     if (brandFile && req.method === 'GET') {
@@ -491,7 +525,12 @@ export async function startHub(directory: string, port = 4500) {
         const title = String(data.title ?? '').trim().slice(0, 80) || seen.title?.slice(0, 80) || wanted;
         await mkdir(join(home, made), { recursive: true });
         if (seen.image) await writeFile(join(home, made, 'thumb.jpg'), seen.image);
-        await writeFile(join(home, made, 'clipping.json'), JSON.stringify({ url, created: Date.now(), title, setup: true, format: '9:16', wish: {} }));
+        if (seen.frame) await writeFile(join(home, made, 'frame.jpg'), seen.frame);
+        // The look chosen last time is where this one starts.
+        const last = await readFile(join(home, LAST_CLIP), 'utf8').then(JSON.parse, () => ({}));
+        await writeFile(join(home, made, 'clipping.json'), JSON.stringify({ url, created: Date.now(), title, setup: true, format: last.format === '16:9' ? '16:9' : '9:16', wish: {}, ...(last.settings && { settings: last.settings }) }));
+        // Reading takes half a minute, about as long as choosing a look: by the time the agent starts, it is done.
+        if (!process.env.RV_NO_READ_AHEAD) void readAhead(join(home, made), url);
         return json(res, 200, { name: made });
       }
       // The setup page's button: what the person chose is saved, and the agent is given the job.
@@ -506,6 +545,7 @@ export async function startHub(directory: string, port = 4500) {
         const ids = [...TEMPLATES.filter((t) => t.clip).map((t) => t.id), ...(await looks.mine(home)).map((t: { id: string }) => t.id)];
         const settings = cleanSettings(data.settings, ids);
         await writeFile(file, JSON.stringify({ ...meta, setup: false, format, wish, settings, brief }));
+        await writeFile(join(home, LAST_CLIP), JSON.stringify({ settings, format })).catch(() => {});
         const message = await queueClip(home, name, { url: String(meta.url), ...wish, brief, format, style: settings.recipe, template: settings.captions ?? '' });
         await ask(join(home, name), { message, at: 0 });
         await ask(home, { at: 0, element: name, file: 'project', message });
@@ -542,10 +582,28 @@ export async function startHub(directory: string, port = 4500) {
         const message = `The person answered your question: ${text}\n(Clipping “${name}”: continue in ${join(home, name)}, following CLIP.md there.)`;
         // Remember which question this answers, so the page knows it is answered even after a reload.
         const pending = (await presence(join(home, name))).step ?? '';
-        await writeFile(join(home, name, 'answered.json'), JSON.stringify({ question: /^ask:\s*([^|]*)/i.exec(pending)?.[1].trim() ?? '', at: Date.now() }));
+        await writeFile(join(home, name, 'answered.json'), JSON.stringify({ question: /^ask:\s*([^|]*)/i.exec(pending)?.[1].trim() ?? '', yes: /^(yes|ok|go|make)\b/i.test(text), at: Date.now() }));
         await ask(join(home, name), { message: text, at: 0 });
         await ask(home, { at: 0, element: name, file: 'project', message });
         return json(res, 200, {});
+      }
+      // The person's yes, with what they changed on the cards: moments left out, headlines, starts and ends.
+      if (data.action === 'clipping-approve') {
+        if (!isClipping(name)) throw new Error('no such clipping');
+        const root = join(home, name), written = await readFile(join(root, 'picks.txt'), 'utf8').catch(() => '');
+        const before = readPicks(written);
+        const words = await readFile(join(root, 'source.json'), 'utf8').then((t) => JSON.parse(t).words ?? [], () => []);
+        const kept = editPicks(before, Array.isArray(data.picks) ? data.picks.slice(0, 60) : [], words);
+        if (!kept.length) throw new Error('keep at least one moment');
+        checkPicks(kept);
+        const text = picksText(kept), changed = text !== picksText(before);
+        if (changed) await writeFile(join(root, 'picks.txt'), text);
+        const pending = (await presence(root)).step ?? '';
+        await writeFile(join(root, 'answered.json'), JSON.stringify({ question: /^ask:\s*([^|]*)/i.exec(pending)?.[1].trim() ?? '', yes: true, at: Date.now() }));
+        const answer = `Yes, make ${kept.length === 1 ? 'it' : `these ${kept.length}`}.${changed ? ' I changed the list on the page: picks.txt already holds exactly what I want, so fetch it as it is and do not rewrite it.' : ''}`;
+        await ask(root, { message: answer, at: 0 });
+        await ask(home, { at: 0, element: name, file: 'project', message: `The person answered your question: ${answer}\n(Clipping “${name}”: continue in ${root}, following CLIP.md there.)` });
+        return json(res, 200, { clips: kept.length });
       }
       // Deleting a long video's folder moves its clips to the trash, where they can be restored, and removes the working notes.
       if (data.action === 'clipping-delete') {
@@ -656,12 +714,19 @@ export async function startHub(directory: string, port = 4500) {
     }
     const thumbed = /^\/api\/clip-thumb\/([\w-]+)$/.exec(path);
     if (thumbed && isClipping(thumbed[1])) return existsSync(join(home, thumbed[1], 'thumb.jpg')) ? serve(req, res, join(home, thumbed[1], 'thumb.jpg')) : json(res, 404, { error: 'no picture' });
+    const lines = /^\/api\/clip-lines\/([\w-]+)$/.exec(path);
+    if (lines && isClipping(lines[1])) {
+      const words = await readFile(join(home, lines[1], 'source.json'), 'utf8').then((t) => JSON.parse(t).words ?? [], () => []);
+      return json(res, 200, { lines: spokenLines(words) });
+    }
+    const framed = /^\/api\/clip-frame\/([\w-]+)$/.exec(path);
+    if (framed && isClipping(framed[1])) return existsSync(join(home, framed[1], 'frame.jpg')) ? serve(req, res, join(home, framed[1], 'frame.jpg')) : json(res, 404, { error: 'no picture' });
     const posted = /^\/api\/poster\/([\w-]+)$/.exec(path);
     if (posted && isProject(posted[1])) {
-      // One still stands for a video on the homepage, which is far lighter than loading the video itself.
+      // One still stands for a video on the homepage, which is far lighter than loading the video itself: the take, not a picture laid over it.
       const root = join(home, posted[1]);
-      const take = (await readdir(join(root, 'assets')).catch(() => [])).filter((f) => /\.(mp4|mov|webm|m4v|png|jpe?g|webp)$/i.test(f)).sort()[0];
-      return take ? serve(req, res, await thumbnail(root, join(root, 'assets', take), 1, 640)) : json(res, 404, { error: 'nothing in it yet' });
+      const take = (await readdir(join(root, 'assets')).catch(() => [])).filter((f) => /\.(mp4|mov|webm|m4v|png|jpe?g|webp)$/i.test(f)).sort((a, b) => Number(/^broll-/.test(a)) - Number(/^broll-/.test(b)) || (a < b ? -1 : 1))[0];
+      return take ? serve(req, res, await thumbnail(root, join(root, 'assets', take), take === 'clip.mp4' ? (await clipFace(root))?.at ?? 1 : 1, 640)) : json(res, 404, { error: 'nothing in it yet' });
     }
     const match = /^\/p\/([\w-]+)(\/.*)?$/.exec(path);
     if (!match || !isProject(match[1])) return json(res, 404, { error: 'not found' });

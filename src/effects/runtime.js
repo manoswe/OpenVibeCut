@@ -367,8 +367,10 @@ void main(){
     'behind-text'(g, e) {
       const word = (e.c.word || 'GROW').toUpperCase(), p = out(ramp(e.t, 0.2, 1)) * (1 - ramp(e.t, e.d - 0.4, e.d));
       g.drawImage(e.base, 0, 0, W, H);
-      g.save(); g.globalAlpha = p; g.translate(W / 2, clamp(e.head.y + 40, 160, 900) + (1 - p) * 260); shadow(g, 30, 0.3);
-      text(g, word, 0, 0, fit(g, word, 200 + 120 * e.k, W - 24, 900), { align: 'center', weight: 900, spacing: -6 }); g.restore();
+      g.save(); g.globalAlpha = p; const px = fit(g, word, 200 + 120 * e.k, W - (word.length > 7 ? 64 : 24), 900);
+      // A long word is set small, so the head would hide its middle: it stands higher, and the hair only touches its foot.
+      g.translate(W / 2, clamp(e.head.y + 40 - (word.length > 7 ? px * 0.62 : 0), 160, 900) + (1 - p) * 260); shadow(g, 30, 0.3);
+      text(g, word, 0, 0, px, { align: 'center', weight: 900, spacing: -6 }); g.restore();
       g.drawImage(e.person, 0, 0, W, H);
     },
     'glass-widgets'(g, e) {
@@ -493,6 +495,8 @@ void main(){
   Object.assign(DRAW, pack.draw);
   const paper = window.RVFX_PAPER({ ramp, out, clamp, mk });
   Object.assign(DRAW, paper.draw);
+  const clip = window.RVFX_CLIP({ ramp, clamp, mk });
+  Object.assign(DRAW, clip.draw);
   // Which effects paint the footage itself (and so move with the camera), and which only sit on top.
   const PICTURE = new Set(['depth-room', 'comment', 'spotlight', 'behind-text', 'glass-widgets', 'orbit', 'silk-ribbon', 'colour-pop', 'sticker', 'select-box', 'wall-captions', 'disappear', 'dolly-zoom', ...more.picture, ...around.picture, ...pack.picture]);
   const CUTOUT = new Set(['depth-room', 'spotlight', 'behind-text', 'glass-widgets', 'orbit', 'silk-ribbon', 'colour-pop', 'sticker', 'paper-world', 'wall-captions', 'disappear', 'dolly-zoom', ...more.cutout, ...around.cutout, ...pack.cutout]);
@@ -525,6 +529,7 @@ void main(){
     // Speed: the middle of the slider's usual setting is the speed it was designed at.
     if (background) window.RVBG.draw(g, id, W, H, scene.t * (0.3 + (scene.strength ?? 0.7)), scene.content?.colour);
     else DRAW[id](g, { t: scene.t, d: id.startsWith('tr-') ? scene.d : Math.max(1, scene.d), k: scene.strength ?? 0.7, c: scene.content ?? {}, W, px: scale, headY: h[1] * H, reel: ready(scene.reel?.image) ? scene.reel : null, base: scene.base, person, plate: scene.plate, photo: scene.photo, items: scene.items ?? [], beats: scene.beats,
+      video: scene.video, face: scene.face, grade: scene.grade, skin: scene.skin, aim: scene.aim, view: scene.view, joined: scene.joined,
       head: { x: h[0] * W, y: h[1] * H, w: h[2] * W }, at: scene.at ? { x: scene.at[0] * W, y: scene.at[1] * H } : null, ox: (W - 720) / 2 });
     g.restore();
   }
@@ -539,8 +544,10 @@ void main(){
     return c;
   }
   const covers = (el, t) => t >= Number(el.dataset.start) - 1e-3 && t < Number(el.dataset.start) + Number(el.dataset.duration) - 1e-3;
-  /** The footage on screen at this moment: the biggest take or photo of the cut. */
-  function footage(t) {
+  /** The footage on screen at this moment: the biggest take or photo of the cut. A transition also turns over B-roll lying on the take. */
+  function footage(t, top = false) {
+    const over = top && [...document.querySelectorAll('#cut-q .clip[data-follows^="broll-"]')].filter((el) => covers(el, t)).at(-1);
+    if (over) return over;
     return [...document.querySelectorAll('#cut-q video.clip, #cut-q img.clip')].filter((el) => covers(el, t))
       .sort((a, b) => parseFloat(b.style.width || 0) * parseFloat(b.style.height || 0) - parseFloat(a.style.width || 0) * parseFloat(a.style.height || 0))[0];
   }
@@ -551,22 +558,51 @@ void main(){
     return document.getElementById(`__render_frame_${el.id}__`) ?? el;
   }
   const sizeOf = (p) => [p.videoWidth || p.naturalWidth || 0, p.videoHeight || p.naturalHeight || 0];
-  function paintVideo(name, element, w, h) {
+  /** How the cut frames a take: how far across it is moved, its colour, and its box on the frame when it does not fill it. */
+  function framing(element, w, h) {
+    const box = document.querySelector('#cut-q')?.offsetWidth || w, k = w / box, num = (v, other) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) * k : other);
+    const across = parseFloat(element.style.objectPosition), page = element.style.width && Math.abs(num(element.style.width, w) - w) > 2;
+    return { across: Number.isFinite(across) ? across / 100 : 0.5, grade: element.dataset.grade || '', x: page ? num(element.style.left, 0) : 0, y: page ? num(element.style.top, 0) : 0, w: page ? num(element.style.width, w) : w, h: page ? num(element.style.height, h) : h, page };
+  }
+  function paintVideo(name, element, w, h, like = element) {
     const c = layer(name, w, h), g = c.getContext('2d'), video = pictureOf(element);
     const [vw, vh] = sizeOf(video);
     if (!vw) return null;
-    const s = Math.max(w / vw, h / vh);
-    g.drawImage(video, (w - vw * s) / 2, (h - vh * s) / 2, vw * s, vh * s);
+    const f = framing(like, w, h), s = Math.max(f.w / vw, f.h / vh);
+    g.save();
+    if (f.page && !like.dataset.aim) {
+      const colour = /rgb[^)]*\)|#[0-9a-f]{3,8}/i.exec(document.getElementById('cut-look-shade')?.style.boxShadow ?? '')?.[0];
+      if (colour && name === 'base') { g.fillStyle = colour; g.fillRect(0, 0, w, h); }
+      g.beginPath(); g.roundRect(f.x, f.y, f.w, f.h, parseFloat(document.getElementById('cut-look-shade')?.style.borderRadius || 0) * (f.w / (parseFloat(like.style.width) || f.w))); g.clip();
+    }
+    if (f.grade) g.filter = f.grade;
+    g.drawImage(video, f.x + (f.w - vw * s) * f.across, f.y + (f.h - vh * s) / 2, vw * s, vh * s);
+    g.restore();
     return c;
   }
   /** Head position in the video's frame, from the cut-out's own numbers, which are in the source's frame. */
-  function headAt(video, time, w, h) {
+  function headAt(video, time, w, h, like) {
     let track; try { track = JSON.parse(video.dataset.track ?? ''); } catch { return undefined; }
     const point = track[clamp(Math.round(time * 10), 0, track.length - 1)];
     const [vw, vh] = sizeOf(pictureOf(video));
     if (!point || !vw) return point;
-    const s = Math.max(w / vw, h / vh);
-    return [(point[0] * vw * s + (w - vw * s) / 2) / w, (point[1] * vh * s + (h - vh * s) / 2) / h, (point[2] * vw * s) / w];
+    const f = framing(like, w, h), s = Math.max(f.w / vw, f.h / vh);
+    return [(f.x + point[0] * vw * s + (f.w - vw * s) * f.across) / w, (f.y + point[1] * vh * s + (f.h - vh * s) / 2) / h, (point[2] * vw * s) / w];
+  }
+  /** Where the speaker's face is in the recording itself, from where the cut found it in the frame. */
+  function faceOf(element, w, h) {
+    const shot = document.getElementById(element.dataset.follows ?? ''), spot = (shot?.dataset.face ?? '').split(' ').map(Number), [vw, vh] = sizeOf(pictureOf(element));
+    if (spot.length !== 2 || !spot.every(Number.isFinite) || !vw) return undefined;
+    const f = framing(element, w, h), s = Math.max(f.w / vw, f.h / vh), seen = f.w / (vw * s);
+    return [f.across * (1 - seen) + spot[0] * seen, spot[1]];
+  }
+  /** The part of the recording the frame shows at this moment, in its own pixels: what is left after the cut's framing and camera. */
+  function viewOf(element) {
+    const frame = document.querySelector('#cut-q')?.getBoundingClientRect(), box = element.getBoundingClientRect(), [vw, vh] = sizeOf(pictureOf(element));
+    if (!frame?.width || !box.width || !vw) return undefined;
+    const s = Math.max(box.width / vw, box.height / vh), across = parseFloat(element.style.objectPosition), k = Number.isFinite(across) ? across / 100 : 0.5;
+    const left = box.left + (box.width - vw * s) * k, top = box.top + (box.height - vh * s) / 2;
+    return [(frame.left - left) / s, (frame.top - top) / s, frame.width / s, frame.height / s];
   }
   const parse = (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } };
 
@@ -574,34 +610,52 @@ void main(){
   const COVERS = new Set(['checklist', 'notes', 'comment', 'follow', 'flight-map', 'liquid-glass', 'wall-captions', 'behind-text', ...more.covers, ...around.covers, ...pack.covers, ...paper.covers]);
   function frame(root, time) {
     const captions = document.getElementById('caps');
-    if (captions) captions.style.opacity = [...root.querySelectorAll('.clip[data-effect]')].some((c) => COVERS.has(c.dataset.effect) && covers(c, time)) ? '0' : '';
-    for (const clip of root.querySelectorAll('.clip[data-effect]')) {
-      const canvas = clip.querySelector('canvas'), id = clip.dataset.effect;
-      if (!covers(clip, time)) continue;
-      const w = canvas.width, h = canvas.height, t = time - Number(clip.dataset.start);
-      const shown = footage(time), base = shown ? paintVideo('base', shown, w, h) : null;
-      const cut = [...root.querySelectorAll('video[data-follows]')].find((v) => v.dataset.follows === clip.id);
-      let person = null, head;
-      if (cut) {
-        person = paintVideo('person', cut, w, h);
-        head = headAt(cut, Number(cut.dataset.mediaStart || 0) + t * Number(cut.dataset.playbackRate || 1), w, h);
-      }
-      // What paints the footage must move exactly as the camera moves it.
-      canvas.style.transform = PICTURE.has(id) && shown ? shown.style.transform : 'none';
-      const empty = layer('empty', w, h);
-      const sheet = clip.querySelector('img[data-role="reel"]'), n = (name) => Number(sheet.dataset[name] ?? 0);
-      const reel = sheet ? { image: sheet, cols: n('cols'), rows: n('rows'), count: n('count'), fps: n('fps'), offset: n('offset') } : null;
-      draw(canvas, id, { t, d: Number(clip.dataset.duration), strength: Number(clip.dataset.strength ?? 0.7), content: parse(clip.dataset.content, {}), at: clip.dataset.point ? clip.dataset.point.split(' ').map(Number) : null,
-        base: base ?? empty, person: base ? person : null, head, reel, beats: id === 'voice-aura' ? wordsFrom(Number(clip.dataset.start), Number(clip.dataset.duration)) : undefined,
-        keep: (clip.dataset.keep ?? '').split(';').filter(Boolean).map((b) => b.split(' ').map(Number)),
-        plate: clip.querySelector('img[data-role="plate"]'), photo: clip.querySelector('img[data-role="photo"]'), items: [...clip.querySelectorAll('img[data-role="item"]')] });
+    // The style of a clip cut from a long video, which its graphics are drawn in.
+    const skin = document.getElementById('cut-look')?.dataset.skin;
+    if (captions) {
+      const up = [...root.querySelectorAll('.clip[data-effect^="clip-"]')].find((c) => covers(c, time)), stage = up?.querySelector('canvas');
+      const lift = up ? clip.lift(up.dataset.effect, parse(up.dataset.content, {}), skin, time - Number(up.dataset.start), Number(up.dataset.duration), stage.height > stage.width, joined(root, up)) : 0;
+      captions.style.transform = lift ? `translateY(${lift * 100}%)` : '';
     }
+    if (captions) captions.style.opacity = [...root.querySelectorAll('.clip[data-effect]')].some((c) => COVERS.has(c.dataset.effect) && covers(c, time)) ? '0' : '';
+    for (const el of root.querySelectorAll('.clip[data-effect]')) paint(root, el, time, skin);
+  }
+  /** Whether another graphic of the same kind ends where this one starts, and starts where it ends. */
+  function joined(root, el) {
+    const at = (c) => Number(c.dataset.start), end = (c) => at(c) + Number(c.dataset.duration), whole = (c) => /"full":"(yes|full|whole)/i.test(c.dataset.content ?? '');
+    const same = [...root.querySelectorAll('.clip[data-effect^="clip-"]')].filter((c) => c !== el && whole(c) === whole(el));
+    // One that runs to the end of the video stays up: there is nothing left to open the window for.
+    const last = Number(root.dataset.long ?? Infinity);
+    return [same.some((c) => Math.abs(end(c) - at(el)) < 0.08), end(el) > last - 0.08 || same.some((c) => Math.abs(at(c) - end(el)) < 0.08)];
+  }
+  function paint(root, clip, time, skin) {
+    const canvas = clip.querySelector('canvas'), id = clip.dataset.effect;
+    if (!covers(clip, time)) return;
+    const w = canvas.width, h = canvas.height, t = time - Number(clip.dataset.start);
+    const shown = footage(time, id.startsWith('tr-')), base = shown ? paintVideo('base', shown, w, h) : null;
+    const cut = [...root.querySelectorAll('video[data-follows]')].find((v) => v.dataset.follows === clip.id);
+    let person = null, head;
+    if (cut) {
+      person = paintVideo('person', cut, w, h, shown ?? cut);
+      head = headAt(cut, Number(cut.dataset.mediaStart || 0) + t * Number(cut.dataset.playbackRate || 1), w, h, shown ?? cut);
+    }
+    // What paints the footage must move exactly as the camera moves it.
+    canvas.style.transform = PICTURE.has(id) && shown ? shown.style.transform : 'none';
+    const empty = layer('empty', w, h);
+    const sheet = clip.querySelector('img[data-role="reel"]'), n = (name) => Number(sheet.dataset[name] ?? 0);
+    const reel = sheet ? { image: sheet, cols: n('cols'), rows: n('rows'), count: n('count'), fps: n('fps'), offset: n('offset') } : null;
+    draw(canvas, id, { t, d: Number(clip.dataset.duration), strength: Number(clip.dataset.strength ?? 0.7), content: parse(clip.dataset.content, {}), at: clip.dataset.point ? clip.dataset.point.split(' ').map(Number) : null,
+      video: shown && base ? pictureOf(shown) : undefined, face: shown ? faceOf(shown, w, h) : undefined, view: shown && id.startsWith('clip-') ? viewOf(shown) : undefined, grade: shown?.dataset.grade, skin, joined: id.startsWith('clip-') ? joined(root, clip) : undefined, aim: shown?.dataset.aim?.split(' ').map(Number),
+      base: base ?? empty, person: base ? person : null, head, reel, beats: id === 'voice-aura' ? wordsFrom(Number(clip.dataset.start), Number(clip.dataset.duration)) : undefined,
+      keep: (clip.dataset.keep ?? '').split(';').filter(Boolean).map((b) => b.split(' ').map(Number)),
+      plate: clip.querySelector('img[data-role="plate"]'), photo: clip.querySelector('img[data-role="photo"]'), items: [...clip.querySelectorAll('img[data-role="item"]')] });
   }
   /** When each word starts, from the captions on screen, in seconds from `from`. */
   const wordsFrom = (from, length) => [...document.querySelectorAll('#caps .clip')].flatMap((c) => (c.dataset.words ?? '0').split(' ').map((at) => Number(c.dataset.start) + Number(at) - from)).filter((at) => at > -0.5 && at < length);
   /** Runs the effects of one composition on the video's clock. */
   function mount(id, duration) {
     const root = document.getElementById(`${id}-q`);
+    root.dataset.long = duration;
     const tl = gsap.timeline({ paused: true });
     let last = 0;
     const render = (time) => frame(root, (last = time));
@@ -609,7 +663,10 @@ void main(){
     for (const done of ['seeked', 'loadeddata']) document.addEventListener(done, () => render(last), true);
     tl.to({}, { duration, ease: 'none', onUpdate: () => render(tl.time()) }, 0);
     // The renderer asks again once the video frames for this moment are in place.
-    window.addEventListener('hf-seek', (event) => render(event.detail.time));
+    let soon = 0;
+    window.addEventListener('hf-seek', (event) => { clearTimeout(soon); render(event.detail.time); });
+    // A still puts its video frames in place and does not ask again: draw once more when they arrive.
+    document.addEventListener('load', (event) => { if (event.target.classList?.contains('__render_frame__')) { clearTimeout(soon); soon = setTimeout(() => render(last), 8); } }, true);
     render(0);
     window.__timelines = window.__timelines || {};
     window.__timelines[id] = tl;

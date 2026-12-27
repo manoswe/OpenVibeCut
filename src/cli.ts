@@ -43,7 +43,9 @@ const HELP = `OpenVibeCut
   openvibecut brain <project-dir> [build|summary|find "words"|at T|decide --what W --why Y [--at T]] [--take FILE]   what was said and shown, with times; the decisions log
   openvibecut clip <work-dir> scan <url> [--lang en] [--clips 5] [--min 25] [--max 60]   read a long video's captions and replay curve (no video downloaded)
   openvibecut clip <work-dir> listen                hear the audio when the video has no captions
-  openvibecut clip <work-dir> fetch --spans "01 12:30-13:20 | hook | why" (or @file) [--into <projects-dir> --prefix name]   download only those seconds into 9:16 projects
+  openvibecut clip <work-dir> fetch --spans "01 12:30-13:20 | opening words | why | hook line" (or @file) [--into <projects-dir> --prefix name]   download only those seconds into 9:16 projects
+  openvibecut clip <clip-project> words             every sentence of a finished clip with its second, and the graphics in its style
+  openvibecut clip <clip-project> edit              lay production/edit.json on the clip: cut, hook, highlights, graphics and B-roll, tied to spoken words
   openvibecut outline <composition-dir>            every clip with its times and words, in a few lines
   openvibecut review <composition-dir>             pacing, reading time, safe areas, empty slots, sound
   openvibecut stills <composition-dir> [--at 3,8.5]  one sheet of pictures of the edit, without rendering it
@@ -182,12 +184,21 @@ if (command === 'home') {
       const { readFile } = await import('node:fs/promises');
       const text = values.spans ?? '';
       const { made, failed } = await clipper.fetchPicks(directory, clipper.readPicks(text.startsWith('@') ? await readFile(resolve(text.slice(1)), 'utf8') : text), (line) => console.error(line), 3, { into: values.into, prefix: values.prefix, ratio: values.ratio, style: values.style, template: values.template, brief: values.brief });
-      console.log(`${made.length} clips made:\n${made.join('\n')}\nNext: finish each one by following its production/EDIT.md. Do not re-cut them.`);
+      console.log(`${made.length} clips made:\n${made.join('\n')}\nNext: edit each one by following its production/EDIT.md.`);
       if (failed.length) {
         console.log(`\n${failed.length} failed:\n${failed.map((f) => `- clip ${f.id}: ${f.error}`).join('\n')}\nRun the same command again to retry only these.`);
         process.exitCode = 1;
       }
-    } else throw new Error('clip <dir> scan URL | listen | fetch --spans "01 12:30-13:20 | hook | why"');
+    } else if (action === 'words' || action === 'edit') {
+      const { applyEdit, describe } = await import('./server/clipEdit.ts');
+      const root = resolve(directory);
+      if (action === 'words') console.log(await describe(root));
+      else {
+        const { problem, done, missed } = await applyEdit(root, dirname(root));
+        console.log(`${done.length ? `Placed:\n${done.map((d) => `- ${d}`).join('\n')}` : 'Nothing placed.'}${missed.length ? `\nNot placed, or to settle:\n${missed.map((m) => `- ${m}`).join('\n')}` : ''}`);
+        if (problem) { console.error(problem); process.exitCode = 1; }
+      }
+    } else throw new Error('clip <dir> scan URL | listen | fetch --spans "01 12:30-13:20 | opening words | why | hook line" | words | edit');
   } catch (e) { console.error((e as Error).message); process.exit(1); }
 } else if (command === 'outline') {
   const { outline } = await import('./server/outline.ts');

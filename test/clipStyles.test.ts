@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addHeadline, tidyHeadline, CLIP_STYLES, HOOKS, cleanSettings, clipStyle, hookHeadline, resolve, settingsOf } from '../src/server/clipStyles.ts';
+import { CLIP_STYLES, HOOKS, cleanSettings, clipStyle, coldEnd, keyed, resolve, setLarge, settingsOf, treat, turn } from '../src/server/clipStyles.ts';
+import { existsSync } from 'node:fs';
+import { isHeadline, RVCAP } from '../src/captions/catalogue.ts';
+import { glimpse } from '../src/server/clipTreatment.ts';
 import { TEMPLATES } from '../src/server/captionConfig.ts';
-import { splitLong } from '../src/server/autocut.ts';
+import { joinShort, phrases, splitAt, splitLong } from '../src/server/autocut.ts';
 import { placeFor, subject, subjectX } from '../src/server/reframe.ts';
 import { parse } from '../src/server/composition.ts';
 
-test('every clip edit names caption and headline looks that exist', async () => {
-  const engine = await import('node:fs/promises').then((f) => f.readFile(new URL('../src/captions/styles.js', import.meta.url), 'utf8'));
+test('every clip edit names caption and headline looks that exist', () => {
   for (const s of CLIP_STYLES) {
     assert.ok(TEMPLATES.some((t) => t.id === s.captions && t.clip), `${s.id}: captions ${s.captions}`);
-    assert.ok(engine.includes(`"id":"${s.hook!.look}"`), `${s.id}: hook ${s.hook!.look}`);
+    assert.ok(isHeadline(s.hook!.look), `${s.id}: hook ${s.hook!.look}`);
+    if (s.guide) assert.ok(existsSync(`styles/${s.guide}/SKILL.md`), `${s.id}: guide ${s.guide}`);
     assert.ok(s.shot >= 1.5 && s.every >= 1);
   }
-  assert.equal(clipStyle('podcast')?.name, 'Podcast');
+  assert.equal(new Set(HOOKS.map(([id]) => id)).size, RVCAP.styles.length, 'every headline style is on offer for the hook');
   assert.equal(clipStyle('nope'), undefined);
 });
 
@@ -26,17 +29,43 @@ ${lines.map(([text, start, end], i) => {
 }).join('\n')}
 </div></template>`;
 
-test('the opening words become one large headline that ends with the first sentence', () => {
-  const made = captions([['You miss', 0, 0.6], ['a ghost.', 0.6, 1.6], ['Person doesn\'t', 1.6, 2.3], ['exist anymore', 2.3, 3]]);
-  const out = hookHeadline(made, { width: 1080, height: 1920, duration: 20 }, clipStyle('podcast')!, 1.6);
-  const { clips, elements } = parse(out);
-  const caps = clips.filter((c) => c.id.startsWith('cap-'));
-  assert.equal(caps.length, 3, 'the two hook captions are one now');
-  assert.equal(elements.find((e) => e.id === 'cap-001-t')?.text, 'You miss a ghost.');
-  assert.match(out, /id="cap-001"[^>]*data-look="inter-stack"/);
-  assert.equal(caps[0].duration, 1.6);
-  const px = parseFloat(elements.find((e) => e.id === 'cap-001-t')!.style['font-size']);
-  assert.ok(px >= 60 && px <= 100, 'a hook is a modest headline, not a poster');
+const canvas = (made: string) => made.replace('</div></template>', '      <canvas width="1080" height="1920"></canvas>\n</div></template>');
+const spoken = (line: string, step = 0.4) => line.split(' ').map((text, i) => ({ text, start: i * step, end: i * step + step * 0.9 }));
+const size = { width: 1080, height: 1920, duration: 20 };
+
+test('the hook line is set phrase by phrase in the style, in place of the running captions, with the starred words as its key', () => {
+  const made = canvas(captions([['I have to work', 0, 1.6], ['for twenty years', 1.6, 2.8], ['Next line', 3, 4]]));
+  const out = setLarge(made, size, clipStyle('editors-cut')!, 0, 2.9, spoken('I have to work for twenty years'), 'I have to work for *twenty years*');
+  const { clips, elements } = parse(out.made);
+  assert.ok(out.ids.length >= 1);
+  assert.deepEqual(clips.filter((c) => /^cap-0/.test(c.id)).map((c) => c.id), ['cap-003'], 'only the captions under the hook are gone');
+  const words = out.ids.map((id) => elements.find((e) => e.id === `${id}-t`)!.text).join(' ').replace(/[|\s]+/g, ' ').trim();
+  assert.equal(words, 'I have to work for twenty years', 'said word for word, nothing written');
+  assert.match(out.made, /\| ?twenty years ?\|/);
+  assert.match(out.made, /data-look="neon-serif"/);
+  assert.equal(setLarge(made, size, clipStyle('editors-cut')!, 10, 12, spoken('nothing here')).ids.length, 0);
+});
+
+test('key words are written the way each look takes them', () => {
+  assert.equal(keyed('neon-serif', ['it', 'is', 'eighty', 'times'], [2, 4]).replace(/\s+/g, ' ').trim(), 'it is | eighty times |');
+  for (const s of CLIP_STYLES) assert.equal(keyed(s.hook!.look, ['work', 'for', 'twenty', 'years'], [2, 4]).replace(/[|*\s]+/g, ' ').trim(), 'work for twenty years', s.id);
+});
+
+test('without stars the word that says the most is the key, and a still never runs over two sentences', () => {
+  const words = 'the entry salary has not changed'.split(' ');
+  assert.deepEqual(turn(words), [4, 6]);
+  assert.deepEqual(turn('it takes 20 years'.split(' ')), [2, 4]);
+  const plain = (t: string) => t.replace(/[|*\s]+/g, ' ').trim();
+  assert.equal(plain(glimpse('neon-serif', 'The entry salary has not changed. CEO salaries have rocketed')), 'CEO salaries have rocketed');
+  assert.match(plain(glimpse('neon-serif', 'I work for *twenty years* for a house')), /twenty years$/);
+  assert.equal(glimpse('neon-serif', ''), '');
+});
+
+test('the hook ends where the recording goes back', () => {
+  const shot = (n: number, at: number, from: number) => `<video id="cut-s0${n}-footage" data-start="${at}" data-media-start="${from}">`;
+  assert.equal(coldEnd(shot(1, 0, 56) + shot(2, 3.7, 5) + shot(3, 7, 9)), 3.7);
+  assert.equal(coldEnd(shot(1, 0, 5) + shot(2, 3.7, 9)), 0);
+  assert.equal(coldEnd(shot(1, 0, 5) + shot(2, 30, 1)), 0, 'a clip that goes back late did not open on a hook');
 });
 
 test('long shots split in the gap between words, so a short has something to punch into', () => {
@@ -96,18 +125,11 @@ test('settings: each part off leaves that part out of the edit', () => {
   assert.equal(on.hook?.look, HOOKS[1][0]);
 });
 
-test('a written headline is tidied by the hook rules and set over the opening as its own line', () => {
-  assert.equal(tidyHeadline('"Nobody tells you this about hiring."'), 'Nobody tells you this about hiring');
-  assert.equal(tidyHeadline('STOP POSTING EVERY DAY'), 'Stop posting every day');
-  assert.equal(tidyHeadline('one two three four five six seven eight nine ten eleven twelve').split(' ').length, 10);
-  assert.equal(tidyHeadline('Wow'), '', 'one word is not a headline');
-  const made = captions([['You miss', 0, 0.6], ['a ghost.', 0.6, 1.6]]).replace('</div></template>', '      <canvas width="1080" height="1920"></canvas>\n</div></template>');
-  const out = addHeadline(made, { width: 1080, height: 1920, duration: 20 }, clipStyle('podcast')!, 'Nobody tells you this');
-  const { clips, elements } = parse(out);
-  assert.equal(clips.filter((c) => c.id.startsWith('cap-')).length, 3, 'the spoken captions stay');
-  assert.equal(elements.find((e) => e.id === 'cap-hook-t')?.text, 'Nobody tells you this');
-  assert.match(out, /id="cap-hook"[^>]*data-look="inter-stack"/);
-  assert.ok(parseFloat(clips.find((c) => c.id === 'cap-hook')!.duration as unknown as string) <= 3.2);
+test('a look saved before these styles starts from the first, and keeps what was turned off', () => {
+  const old = cleanSettings({ recipe: 'podcast', captions: 'lit', hook: null });
+  assert.equal(old.recipe, CLIP_STYLES[0].id);
+  assert.equal(old.captions, CLIP_STYLES[0].captions);
+  assert.equal(old.hook, null);
 });
 
 test('a still skin-coloured wall loses to a face that moves', () => {
@@ -124,4 +146,34 @@ test('a still skin-coloured wall loses to a face that moves', () => {
   const found = subject(all, 0, 2.5)!;
   assert.ok(found.x < 0.4, `the moving face is on the left, not the wall (${found.x})`);
   assert.ok(found.y > 0.1 && found.y < 0.5);
+});
+
+test('a change of camera in the recording starts a shot of its own, without a flash at the edge', () => {
+  const words = [{ text: 'one', start: 0.5, end: 1 }, { text: 'two', start: 1.2, end: 2 }, { text: 'three', start: 4.2, end: 5 }];
+  const parts = splitAt([{ start: 0.1, end: 6, words }], [0.3, 3, 5.8]);
+  assert.deepEqual(parts.map((p) => [p.start, p.end, !!p.fresh, p.words.length]), [[0.3, 3, false, 2], [3, 5.8, true, 1]]);
+});
+
+test('a shot too short to read joins its neighbour, unless a filler was cut between them', () => {
+  const a = { src: 'assets/t.mp4', start: 0, end: 3, words: [{ text: 'one', start: 0, end: 2.9 }] }, b = { src: 'assets/t.mp4', start: 3.4, end: 3.9, words: [{ text: 'two', start: 3.4, end: 3.8 }] };
+  assert.deepEqual(joinShort([a, b], {}).map((p) => [p.start, p.end]), [[0, 3.9]]);
+  assert.equal(joinShort([a, b], { 't.mp4': [{ text: 'um', start: 3.05, end: 3.3 }] }).length, 2);
+});
+
+test('a caption never leaves its last word alone', () => {
+  const say = (t: string) => t.split(' ').map((text, i) => ({ text, start: i, end: i + 0.9 }));
+  assert.deepEqual(phrases(say('there is an amazing quote'), { words: 4, chars: 40 }).map((p) => p.text), ['there is an', 'amazing quote']);
+});
+
+test('a treatment grades every shot and lays one layer over them, however often it is applied', () => {
+  const shot = `<div id="cut-q">\n      <video id="cut-s01-footage" class="clip" style="position:absolute;left:0px;top:0px;width:1080px;height:1920px;object-fit:cover;scale:1.08"></video>\n    </div>\n  </div>\n  <script>`;
+  const size = { width: 1080, height: 1920, duration: 20 };
+  for (const s of CLIP_STYLES) {
+    const once = treat(shot, size, s.treatment);
+    assert.equal(treat(once, size, s.treatment), once, s.id);
+    assert.equal(once.match(/id="cut-look"/g)?.length, 1);
+    assert.ok(once.includes(`data-grade="${s.treatment.grade}"`) && once.includes(`filter:${s.treatment.grade}`));
+  }
+  const page = { ...CLIP_STYLES[0].treatment, page: { colour: '#fff', radius: 0.03, tall: [0.0556, 0.262, 0.888, 0.5] as [number, number, number, number], wide: [0.1, 0.1, 0.8, 0.8] as [number, number, number, number] } };
+  assert.match(treat(shot, size, page), /left:60px;top:503px;width:959px;height:960px/);
 });

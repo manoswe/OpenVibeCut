@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { cleanEdit } from '../src/server/clipEdit.ts';
 import { clipJob } from '../src/server/agentJobs.ts';
 
 test('a clip job never asks, plans for approval or re-cuts', () => {
@@ -8,7 +10,7 @@ test('a clip job never asks, plans for approval or re-cuts', () => {
   assert.doesNotMatch(job, /Go ahead|Change the plan|plan\.md/);
   assert.match(job, /Ask nothing/);
   assert.match(job, /Never run `cut`/);
-  assert.match(job, /Never run `captions --replace`/);
+  assert.match(job, /Never run `cut` or `captions --replace`/);
   // The long video's own job reports at the end, so a clip never says done to the videos folder.
   assert.doesNotMatch(job, /say "\/v" "done/);
   assert.match(job, /neue/);
@@ -16,7 +18,7 @@ test('a clip job never asks, plans for approval or re-cuts', () => {
 
 test('a clip the app could not edit tells the agent how to make the first cut', () => {
   const job = clipJob('/v/talk-02', '/v', { template: 'neue', raw: { reason: 'no speech heard', from: 5, to: 47.5 } });
-  assert.match(job, /could not finish its edit \(no speech heard\)/);
+  assert.match(job, /could not finish its first cut \(no speech heard\)/);
   assert.match(job, /--spans "clip\.mp4 5\.00-47\.50"/);
   assert.match(job, /captions "\/v\/talk-02" --template neue/);
   assert.match(job, /After that first cut, never run `cut`/);
@@ -25,4 +27,16 @@ test('a clip the app could not edit tells the agent how to make the first cut', 
 test('sound is ruled out when the person turned it off', () => {
   assert.match(clipJob('/v/a', '/v', { sound: false }), /turned sound effects off/);
   assert.doesNotMatch(clipJob('/v/a', '/v', { sound: true }), /turned sound effects off/);
+});
+
+test('the clip editor reads the taste, B-roll and style guides, and may use every effect', () => {
+  const job = clipJob('/v/a', '/v', { guide: 'preset-style-9' });
+  for (const guide of [join('skills', 'taste', 'SKILL.md'), join('talking-head-b-roll', 'SKILL.md'), join('preset-style-9', 'SKILL.md')]) {
+    assert.ok(job.includes(guide), `Expected the clip job to include ${guide}`);
+  }
+  assert.match(job, /effects "\/v\/a"/);
+  assert.match(job, /Never write a headline/);
+  // The example is one the app can read.
+  const { graphics, broll, highlights } = cleanEdit(JSON.parse(/```json\n([\s\S]*?)```/.exec(job)![1]));
+  assert.ok(graphics.length && broll[0].zoom && highlights[0].includes('*'));
 });

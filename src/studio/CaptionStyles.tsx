@@ -27,7 +27,7 @@ export function CaptionStyles({ looks, own, line, words, time, onFail, onApplied
   const card = (s: CaptionStyle) => (
     <button type="button" key={s.id} data-look={s.id} className="cap-card" aria-pressed={look === s.id} disabled={busy || (scope === 'line' && !line)} title={ABOUT[s.id]?.[1]}
       onClick={() => apply({ look: s.id })} onPointerEnter={() => setOver(s.id)} onPointerLeave={() => setOver('')} onFocus={() => setOver(s.id)} onBlur={() => setOver('')}>
-      <span className="shot">{still && <img src={url(`/comp/${still}`)} alt="" />}<CaptionArt look={s.id} text={words} motion={motion} play={over === s.id} w={150} h={96} size={s.flow ? 1.8 : 1.12} /></span>
+      <span className="shot">{still && <img src={url(`/comp/${still}`)} alt="" />}<CaptionArt look={s.id} text={words} motion={motion} play={over === s.id} w={168} h={106} size={s.flow ? 2 : 1.12} /></span>
       <span className="cap-name">{s.name}</span>
     </button>
   );
@@ -37,8 +37,9 @@ export function CaptionStyles({ looks, own, line, words, time, onFail, onApplied
       <div className="cap-bar">
         <div className="segmented">{(['everyday', 'headline'] as const).map((g) => <button type="button" key={g} data-group={g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>{g === 'everyday' ? 'Everyday' : 'Headline'}</button>)}</div>
         <div className="segmented" role="group" aria-label="Apply to">{(['all', 'line'] as const).map((v) => <button type="button" key={v} data-scope={v} className={scope === v ? 'on' : ''} onClick={() => setScope(v)}>{v === 'all' ? 'All lines' : 'This line'}</button>)}</div>
-        <Select compact label="Animation" value={motion ?? 'mixed'} onChange={(value) => apply({ motion: value })} options={[...(motion === undefined ? [{ value: 'mixed', label: 'Mixed animations', disabled: true }] : []), ...RVCAP.motions.map(([value, name]) => ({ value, label: value ? name : 'Style’s own' }))]} id="caption-motion" disabled={busy || (scope === 'line' && !line)}/>
       </div>
+      <details className="cap-tune"><summary>Fine-tune</summary>
+        <Select compact label="Animation" value={motion ?? 'mixed'} onChange={(value) => apply({ motion: value })} options={[...(motion === undefined ? [{ value: 'mixed', label: 'Mixed animations', disabled: true }] : []), ...RVCAP.motions.map(([value, name]) => ({ value, label: value ? name : 'Style’s own' }))]} id="caption-motion" disabled={busy || (scope === 'line' && !line)}/>
       <div className="cap-own">
         {([['colour', 'Accent', '#ffcc1a'], ['base', 'Text', '#ffffff']] as const).map(([key, name, fallback]) => (
           <label key={key}>{name}<input type="color" id={`caption-${key}`} key={shared(key)} defaultValue={shared(key) || fallback} disabled={busy || (scope === 'line' && !line)}
@@ -53,6 +54,7 @@ export function CaptionStyles({ looks, own, line, words, time, onFail, onApplied
           onBlur={(e) => { if (e.target.value !== (shared('gradient') || '#ff7a1a')) apply({ gradient: e.target.value }); }} /></label>
         {(['colour', 'base', 'font', 'spacing', 'leading', 'gradient'] as const).some((k) => (one ? [own[one]] : Object.values(own)).some((o) => o?.[k])) && <button type="button" className="pill" disabled={busy} onClick={() => apply({ colour: '', base: '', font: '', spacing: '', leading: '', gradient: '' })}>Reset</button>}
       </div>
+      </details>
       {scope === 'line' && !line && <p className="result">Move the playhead onto a caption.</p>}
       <div className="cap-grid">{(group === 'everyday' ? RVCAP.everyday : RVCAP.styles).map(card)}</div>
     </>

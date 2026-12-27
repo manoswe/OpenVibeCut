@@ -11,6 +11,7 @@ import { Inspector } from './Inspector.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { Director } from './Director.tsx';
 import type { Effect } from '../effects/catalogue.ts';
+import { ExportPanel } from './ExportPanel.tsx';
 import { EffectPanel } from './EffectPanel.tsx';
 import { SideResize } from './SideResize.tsx';
 import { time as timecode } from './plain.ts';
@@ -309,12 +310,6 @@ function Editor({ model, load }: { model: Model; load(): Promise<Model> }) {
     return () => window.removeEventListener('keydown', key);
   }, [toggle, seek, run, op, style]);
 
-  const choose = (name: keyof typeof options, title: string, values: [string | number, string][]) => (
-    <div className="option">
-      <span>{title}</span>
-      <div className="segmented">{values.map(([v, text]) => <button key={v} data-option={`${name}:${v}`} className={options[name] === v ? 'on' : ''} onClick={() => setOptions({ ...options, [name]: v })}>{text}</button>)}</div>
-    </div>
-  );
   const [adding, setAdding] = useState('');
   /** Files go to the library; the agent decides what to do with them. */
   async function addFiles(files: FileList | null) {
@@ -397,16 +392,9 @@ function Editor({ model, load }: { model: Model; load(): Promise<Model> }) {
         <ThemeMenu />
         <div className="menu">
           <button className="primary" id="export-menu" onClick={() => setMenu(menu === 'export' ? null : 'export')} aria-expanded={menu === 'export'}><Icon name="save" />{exporting ? `Exporting ${percent}%` : 'Export'}</button>
-          {menu === 'export' && <div className="popover wide">
-            {choose('format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF']])}
-            {choose('resolution', 'Resolution', model.width / model.height === 0.8 ? [['source', 'Source']] : [['source', 'Source'], ['1080p', '1080p'], ['1440p', '1440p'], ['4k', '4K']])}
-            {choose('fps', 'Frame rate', [[24, '24'], [30, '30'], [60, '60']])}
-            {choose('quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High']])}
-            <button className="primary block" id="export" disabled={exporting} onClick={() => { setExporting(true); setStep(''); setPercent(0); setQueued(false); setEnded(null); setStatus('exporting…'); post('/api/render', options).catch((e) => { setStatus(e.message); setEnded({ ok: false, text: e.message }); setExporting(false); }); }}>{exporting ? `Exporting ${percent}%` : `Export ${options.format.toUpperCase()}`}</button>
-            {exporting && <progress className="export-progress" max={100} value={percent} aria-label="Export progress" />}
-            {exporting && !queued && step && <p className="export-ended" role="status">{step}</p>}
-            {exporting && queued && <p className="export-ended" role="status">Waiting for another export on this computer to finish. This one starts by itself.</p>}
-            {!exporting && ended && <p className={`export-ended${ended.ok ? '' : ' failed'}`} role={ended.ok ? 'status' : 'alert'}>{ended.text}</p>}
+          {menu === 'export' && <div className="popover wide export-popover">
+            <ExportPanel title={model.title || model.name} portrait45={model.width / model.height === 0.8} options={options} onOptions={setOptions} exporting={exporting} percent={percent} step={step} queued={queued} ended={ended}
+              onExport={() => { setExporting(true); setStep(''); setPercent(0); setQueued(false); setEnded(null); setStatus('exporting…'); post('/api/render', options).catch((e) => { setStatus(e.message); setEnded({ ok: false, text: e.message }); setExporting(false); }); }} />
             <Premium place="export" />
           </div>}
         </div>

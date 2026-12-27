@@ -16,7 +16,7 @@ test('every style is described for the agent, has its own id, and its free fonts
   assert.deepEqual(ALL.filter((s) => !ABOUT[s.id]).map((s) => s.id), []);
   assert.deepEqual(TEMPLATES.filter((t) => !ALL.some((s) => s.id === t.look.style.look)).map((t) => t.id), []);
   for (const s of ALL) assert.match(library(), new RegExp(`^- ${s.id}: `, 'm'));
-  for (const f of RVCAP.files) assert.ok(existsSync(fileURLToPath(new URL(`../node_modules/${f.pkg === 'inter' ? '@fontsource-variable/inter' : `@fontsource/${f.pkg}`}/files/${f.file}`, import.meta.url))), f.file);
+  for (const f of RVCAP.files) assert.ok(existsSync(fileURLToPath(new URL(`../node_modules/${f.pkg === 'inter' || f.pkg === 'archivo' ? `@fontsource-variable/${f.pkg}` : `@fontsource/${f.pkg}`}/files/${f.file}`, import.meta.url))), f.file);
 });
 
 test('words are shared over a stacked style without losing or reordering any', () => {

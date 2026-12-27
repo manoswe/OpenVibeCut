@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,9 @@ import { nameFrom, startHub } from '../src/server/hub.ts';
 import { fromReference } from '../src/server/templates.ts';
 import { buildMotion, MOTION, type MotionId } from '../src/server/motion.ts';
 import { presetFor } from '../src/server/studio.ts';
+
+// No test reaches for the network to read a video ahead.
+process.env.RV_NO_READ_AHEAD = '1';
 
 test('every motion template builds in its brand, with words marked and slots to fill', () => {
   for (const id of Object.keys(MOTION) as MotionId[]) {
@@ -128,7 +131,7 @@ test('a long video is one folder on the homepage that holds its clips, takes the
     assert.equal((await send({ action: 'clipping-start', name: 'clips-1', clips: 5, least: 30, most: 60, settings: { captions: null, hook: 'no-such', zoom: false } })).status, 200);
     assert.equal((await send({ action: 'clipping-start', name: 'clips-1' })).status, 400, 'it starts once');
     const saved = JSON.parse(await readFile(join(home, 'clips-1/clipping.json'), 'utf8'));
-    assert.deepEqual([saved.settings.captions, saved.settings.zoom, saved.settings.hook], [null, false, 'inter-stack'], 'what was chosen is kept, what was not valid is not');
+    assert.deepEqual([saved.settings.captions, saved.settings.zoom, saved.settings.hook], [null, false, 'neon-serif'], 'what was chosen is kept, what was not valid is not');
     // The folder is not a video: nothing is opened in an editor for it.
     let { projects, clippings } = await overview();
     assert.equal(projects.length, 0);
@@ -160,11 +163,45 @@ test('a long video is one folder on the homepage that holds its clips, takes the
     await writeFile(join(home, 'clips-1/picks.txt'), '01 2:10-2:58 | Hire late | why\n02 9:40-10:35 | One metric | why\n03 21:05-21:50 | Almost shut | why\n');
     const staged = (await overview()).clippings[0];
     assert.deepEqual([staged.picks.length, staged.picks[0].hook, staged.duration, staged.stage], [3, 'Hire late', 3000, 'cutting']);
+    // A yes from the page may drop a moment and change another; the list the clips are cut from follows.
+    assert.equal((await send({ action: 'clipping-approve', name: 'clips-1', picks: [] })).status, 400);
+    assert.equal((await send({ action: 'clipping-approve', name: 'clips-1', picks: [{ id: '01' }, { id: '03', end: 1330, headline: 'We almost | shut' }] })).status, 200);
+    assert.equal(await readFile(join(home, 'clips-1/picks.txt'), 'utf8'), '01 130-178 | Hire late | why\n03 1265-1330 | Almost shut | why | We almost shut\n');
+    assert.match(await readFile(join(home, '.studio/inbox.jsonl'), 'utf8'), /Yes, make these 2\./);
     // Deleting the folder sends the clips to the trash, where they can be restored.
     assert.equal((await send({ action: 'clipping-delete', name: 'clips-1' })).status, 200);
     assert.equal(existsSync(join(home, 'clips-1')), false);
     assert.equal(existsSync(join(home, 'clips-1-01')), false);
     assert.equal((await readdir(join(home, '.trash'))).length, 2);
+  } finally { hub.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test('picks wait for a yes on the page even when the agent never sent its question', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'rv-clipask-'));
+  const hub = await startHub(home, 0);
+  const send = (body: unknown) => fetch(`${hub.url}/api/projects`, { method: 'POST', body: JSON.stringify(body) });
+  const card = async () => (await (await fetch(`${hub.url}/api/projects`)).json()).clippings[0];
+  const root = join(home, 'talk'), picks = '01 2:10-2:58 | Hire late | why\n02 9:40-10:35 | One metric | why\n';
+  // File times are what decide which came last, so each write is dated apart.
+  const write = async (text: string, at: number) => { await writeFile(join(root, 'picks.txt'), text); await utimes(join(root, 'picks.txt'), at / 1000, at / 1000); };
+  try {
+    const { say } = await import('../src/server/channel.ts');
+    await send({ action: 'clip', url: 'https://youtu.be/abc', name: 'talk' });
+    await send({ action: 'clipping-start', name: 'talk', clips: 2, least: 30, most: 60 });
+    await writeFile(join(root, 'source.json'), JSON.stringify({ url: 'https://youtu.be/abc', title: 'A talk', duration: 3000 }));
+    await say(root, "Reading the video's captions");
+    await write(picks, Date.now() - 5000);
+    assert.deepEqual([(await card()).stage, (await card()).asking], ['review', { question: 'Make these 2 clips?', choices: [], sent: false }]);
+    // Asking for other moments goes back to choosing, and the new list is put to them again, even in the same words.
+    await say(root, 'ask: Make these 2 clips? | Yes, make them | Change something');
+    await send({ action: 'clipping-answer', name: 'talk', text: 'Find a funnier one' });
+    assert.equal((await card()).stage, 'choosing');
+    await write(picks.replace('One metric', 'The joke'), Date.now() + 1000);
+    assert.deepEqual([(await card()).stage, (await card()).asking.sent], ['review', false]);
+    await write(picks, Date.now() - 1000);
+    assert.equal((await send({ action: 'clipping-approve', name: 'talk', picks: [{ id: '01' }, { id: '02' }] })).status, 200);
+    assert.equal((await card()).stage, 'cutting');
+    assert.match(await readFile(join(home, '.studio/inbox.jsonl'), 'utf8'), /Yes, make these 2\./);
   } finally { hub.close(); await rm(home, { recursive: true, force: true }); }
 });
 

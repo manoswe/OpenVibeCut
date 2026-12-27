@@ -23,7 +23,7 @@ const ENGINE = join(dirname(fileURLToPath(import.meta.url)), '../captions/styles
 async function prepare(root: string, index: string) {
   await mkdir(join(root, 'assets/fonts'), { recursive: true });
   for (const f of RVCAP.files) {
-    const from = dependency(`${f.pkg === 'inter' ? '@fontsource-variable/inter' : `@fontsource/${f.pkg}`}/files/${f.file}`);
+    const from = dependency(`${f.pkg === 'inter' || f.pkg === 'archivo' ? `@fontsource-variable/${f.pkg}` : `@fontsource/${f.pkg}`}/files/${f.file}`);
     await copyFile(from, join(root, 'assets/fonts', f.file), 1).catch((e) => { if (e.code !== 'EEXIST') throw e; });
   }
   await copyFile(join(STARTER, 'gsap.min.js'), join(root, 'assets/gsap.min.js'), 1).catch(() => {});
@@ -71,6 +71,33 @@ export function onTimeline(words: Word[], s: Pick<Source, 'start' | 'duration' |
     start: s.start + (Math.max(w.start, from) - from) / s.rate,
     end: s.start + (Math.min(w.end, to) - from) / s.rate,
   }));
+}
+
+export interface Said extends Word { /** Its second in the recording. */ take: number }
+/** The words as they are said in the edit, in order, with their times in it, from what was already heard. */
+export async function said(root: string, fixes: { heard: string; said: string }[] = []): Promise<Said[]> {
+  const out: Said[] = [];
+  for (const s of await sources(root)) {
+    const heard = await readFile(join(root, 'production/brain/words', `${s.src.split('/').pop()}.json`), 'utf8').then((t) => JSON.parse(t).words as Word[], () => []);
+    out.push(...onTimeline(heard, s).map((w) => ({ ...w, take: s.trim + (w.start - s.start) * s.rate })));
+  }
+  out.sort((a, b) => a.start - b.start);
+  for (const f of fixes) correct(out, f.heard, f.said);
+  return out;
+}
+
+/** Puts right a run of words that was heard wrong, everywhere it was heard: the new words share the time of the old ones. Says how often. */
+export function correct(words: Word[], heard: string, said: string) {
+  const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ''), want = heard.split(/\s+/).map(bare).filter(Boolean), now = said.split(/\s+/).filter(Boolean);
+  let n = 0;
+  for (let i = 0; want.length && now.length && i + want.length <= words.length; i++) {
+    if (!want.every((w, k) => bare(words[i + k].text) === w)) continue;
+    const start = words[i].start, last = words[i + want.length - 1], ends = /[.,!?;:]+$/.exec(last.text)?.[0] ?? '', each = (last.end - start) / now.length;
+    const right = now.map((t, k) => ({ ...words[i + Math.min(k, want.length - 1)], text: k === now.length - 1 && !/[.,!?;:]$/.test(t) ? t + ends : t, start: start + k * each, end: start + (k + 1) * each }));
+    words.splice(i, want.length, ...right);
+    i += now.length - 1; n++;
+  }
+  return n;
 }
 
 /** What one caption can have of its own besides its style. */
@@ -123,7 +150,7 @@ export const lightScreens = (cut: string) => [...cut.matchAll(/<div[^>]* data-st
 export interface Made { count: number; from: string[]; notes: string[] }
 
 /** Recognises the speech in the project's clips and writes the captions track. Existing captions are kept unless `replace` is set. */
-export async function generate(root: string, opts: { source?: string[]; replace?: boolean; settings?: unknown } = {}, listen = recogniseOnce): Promise<Made> {
+export async function generate(root: string, opts: { source?: string[]; replace?: boolean; settings?: unknown; /** Moments no caption may run across, in seconds. */ breaks?: number[]; /** Words heard wrong, and what was said. */ fixes?: { heard: string; said: string }[] } = {}, listen = recogniseOnce): Promise<Made> {
   const settings = clean(opts.settings ?? DEFAULTS);
   const index = await readFile(join(root, 'index.html'), 'utf8');
   const size = readRoot(index);
@@ -148,7 +175,11 @@ export async function generate(root: string, opts: { source?: string[]; replace?
     words.push(...onTimeline(heard.get(s.src)!, s).filter((w) => !settings.cuts.fillers || !FILLER.test(w.text)));
   }
   if (!words.length) throw new Error('no speech was found in those clips');
-  const spoken = phrases(words.sort((a, b) => a.start - b.start), { words: settings.style.words, chars: settings.style.chars, punctuation: settings.style.punctuation, hold: settings.timing.hold })
+  const breaks = [0, ...(opts.breaks ?? []), Infinity];
+  words.sort((a, b) => a.start - b.start);
+  for (const f of opts.fixes ?? []) correct(words, f.heard, f.said);
+  const spoken = breaks.slice(1).flatMap((to, i) => phrases(words.filter((w) => w.start >= (i ? breaks[i] - 0.05 : -Infinity) && w.start < to - 0.05), { words: settings.style.words, chars: settings.style.chars, punctuation: settings.style.punctuation, hold: settings.timing.hold }))
+    .map((p, i, all) => ({ ...p, end: Math.min(p.end, all[i + 1]?.start ?? Infinity) }))
     .map((p) => ({ ...p, at: words.filter((w) => w.start >= p.start - 0.001 && w.start < p.end - 0.001).map((w) => w.start), start: Math.max(0, p.start - (settings.timing.lead - 0.02)) }));
   await mkdir(join(root, 'compositions'), { recursive: true });
   await writeFile(join(root, FILE), compose(spoken, size, settings, await light(root)));
@@ -157,7 +188,8 @@ export async function generate(root: string, opts: { source?: string[]; replace?
     const { at, indent } = hostSlot(next);
     const host = `${indent}<div id="captions" data-composition-id="captions" data-composition-src="${FILE}" data-start="0" data-duration="${size.duration}" data-track-index="3" data-track-kind="captions" data-width="${size.width}" data-height="${size.height}"></div>\n`;
     next = next.slice(0, at) + host + next.slice(at);
-  }
+  // Captions made again after a new cut run as long as the video does now.
+  } else next = setAttributes(next, 'captions', { 'data-duration': String(size.duration) });
   if (next !== index) await writeFile(join(root, 'index.html'), next);
   await mkdir(join(root, 'production'), { recursive: true });
   await writeFile(join(root, 'production/captions.json'), JSON.stringify(settings, null, 2));
