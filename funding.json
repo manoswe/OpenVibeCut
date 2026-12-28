@@ -1,0 +1,60 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Manoj Kumar",
+    "email": "manojkumararumainathan@gmail.com",
+    "description": "I built and maintain OpenVibeCut, a free and open-source video editor that runs locally.",
+    "webpageUrl": {
+      "url": "https://github.com/manoswe"
+    }
+  },
+  "projects": [
+    {
+      "guid": "openvibecut",
+      "name": "OpenVibeCut",
+      "description": "OpenVibeCut is an AGPL-licensed video editor that runs locally on Windows, macOS, and Linux. It combines a browser timeline with local speech transcription, word-timed captions, editable HTML motion graphics, and local video export. Creators can edit by hand or use an existing coding agent through MCP. Projects are stored in readable files, which lets creators inspect, edit, and share their work. The editor is free to use without an OpenVibeCut account or export watermark. The npm package recorded 1,498 downloads from November 28 through December 27, 2026. Project website: https://openvibecut.com.",
+      "webpageUrl": {
+        "url": "https://github.com/manoswe/OpenVibeCut"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/manoswe/OpenVibeCut"
+      },
+      "licenses": [
+        "spdx:AGPL-3.0-only"
+      ],
+      "tags": [
+        "video-editing",
+        "captions",
+        "accessibility",
+        "multimedia",
+        "mcp"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "grant-bank-transfer",
+        "type": "bank",
+        "description": "Payment details can be provided privately during grant onboarding."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "floss-fund-maintenance",
+        "status": "active",
+        "name": "Six months of OpenVibeCut maintenance",
+        "description": "US$6,000 for maintainer time to triage issues, fix installation and export regressions, update dependencies, and prepare releases. US$3,000 for cross-platform testing of setup, local transcription, and video export on Windows, macOS, and Linux. US$1,000 for installation, troubleshooting, and contributor documentation.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "grant-bank-transfer"
+        ]
+      }
+    ]
+  }
+}
