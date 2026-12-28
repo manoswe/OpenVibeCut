@@ -40,6 +40,18 @@
         "guid": "grant-bank-transfer",
         "type": "bank",
         "description": "Payment details can be provided privately during grant onboarding."
+      },
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/manoswe",
+        "description": "Support OpenVibeCut through GitHub Sponsors."
+      },
+      {
+        "guid": "buy-me-a-coffee",
+        "type": "payment-provider",
+        "address": "https://buymeacoffee.com/manojkumar20",
+        "description": "Make a contribution through Buy Me a Coffee."
       }
     ],
     "plans": [
@@ -53,6 +65,19 @@
         "frequency": "one-time",
         "channels": [
           "grant-bank-transfer"
+        ]
+      },
+      {
+        "guid": "community-support",
+        "status": "active",
+        "name": "Community support for OpenVibeCut",
+        "description": "Contribute any amount to help keep OpenVibeCut free and support ongoing maintenance.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "other",
+        "channels": [
+          "github-sponsors",
+          "buy-me-a-coffee"
         ]
       }
     ]
