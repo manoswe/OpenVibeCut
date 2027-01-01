@@ -35,6 +35,7 @@ import { forget as forgetInstagram, signedIn } from './instagram.ts';
 import { generate as generateCaptions } from './subtitles.ts';
 import { spokenLines } from './brain.ts';
 import { checkPicks, editPicks, picksText, readAhead, readingOf, readPicks, type FetchState } from './clipper.ts';
+import { scoresFor, type Score } from './virality.ts';
 import { cleanSettings, type ClipSettings } from './clipStyles.ts';
 import { ALL } from '../captions/catalogue.ts';
 import { createProject, createFromShots, FONT } from './starter.ts';
@@ -65,7 +66,7 @@ export interface ClippingCard {
   /** Where the work is: waiting for an agent, reading, choosing, waiting for the person's yes, cutting, finishing, done. */
   stage: 'setup' | 'connect' | 'reading' | 'choosing' | 'review' | 'cutting' | 'finishing' | 'done';
   /** The moments the agent chose, shown for approval before anything is cut. */
-  picks: { id: string; start: number; end: number; hook: string; why: string; headline?: string }[]; duration: number;
+  picks: { id: string; start: number; end: number; hook: string; why: string; headline?: string; score?: Score }[]; duration: number;
   /** Reading the video, begun as soon as the link was added. */
   reading?: { state: 'reading' | 'done' | 'failed'; error?: string }; words: number;
   /** There is a plain frame of the video to show the look on. */
@@ -152,7 +153,9 @@ export async function startHub(directory: string, port = 4500) {
     const found = await Promise.all((await readdir(home)).filter(isClipping).map(async (name) => {
       const root = join(home, name), json = (file: string) => readFile(join(root, file), 'utf8').then(JSON.parse, () => ({}));
       const [meta, source, here, written] = await Promise.all([json('clipping.json'), json('source.json'), presence(root), readFile(join(root, 'picks.txt'), 'utf8').catch(() => '')]);
-      const picks = (() => { try { return readPicks(written); } catch { return []; } })();
+      const chosenPicks = (() => { try { return readPicks(written); } catch { return []; } })();
+      const scores = await scoresFor(root, chosenPicks);
+      const picks = chosenPicks.map((p) => (scores[p.id] ? { ...p, score: scores[p.id] } : p));
       // Each clip's own record from the fetch: cutting, editing, done or failed. Older folders have none.
       const fetched = Object.entries((await json('fetch.json')) as FetchState).filter(([id]) => picks.some((p) => p.id === id));
       // An entry left "cutting" for half an hour belongs to a fetch that was stopped.
