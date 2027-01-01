@@ -60,7 +60,7 @@ export const speakerIn = (faces: Box[][], from: number, to: number) => speakerFr
 /** Every frame of a file, tiny, as Y, Cb and Cr planes one after another, `FPS` a second. */
 async function frames(file: string): Promise<Uint8Array[]> {
   const { execFile } = await import('node:child_process');
-  const raw: Buffer = await new Promise((done, fail) => execFile(FFMPEG, ['-v', 'error', '-i', file, '-vf', `fps=${FPS},scale=${W}:${H},format=yuv444p`, '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 1 << 28 }, (e, out) => (e ? fail(e) : done(out))));
+  const raw: Buffer = await new Promise((done, fail) => execFile(FFMPEG, ['-v', 'error', '-i', file, '-vf', `fps=${FPS},scale=${W}:${H},format=yuv444p`, '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 1 << 28, windowsHide: true }, (e, out) => (e ? fail(e) : done(out))));
   const out: Uint8Array[] = [];
   for (let at = 0; at + PLANE * 3 <= raw.length; at += PLANE * 3) out.push(raw.subarray(at, at + PLANE * 3));
   return out;
