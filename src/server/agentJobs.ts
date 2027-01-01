@@ -347,13 +347,15 @@ The person is on the OpenVibeCut home page, watching this folder's page. They ar
    If the scan fails, tell the person the reason it printed with ${rv(`say ${quoted(root)} "error: the reason"`)} and stop.
 2. Read all of ${join(root, 'transcript.md')}, then ${join(root, 'candidates.md')}. No captions: ${rv(`clip ${quoted(root)} listen`)}, then read the transcript.
 3. Choose, following the skill. Then tell the person, in one say (not a question), what the video is about and how many good clips it holds against what they asked for.
-4. Read ${join(dirname(CLIPPER), 'hooks.md')}, then write ${join(root, 'picks.txt')}, one pick per line: \`01 12:30-13:20 | opening words | why | hook line\`, the hook line copied from the transcript. The page shows the file as cards.
+4. Read ${join(dirname(CLIPPER), 'hooks.md')} and ${join(dirname(CLIPPER), 'virality.md')}. Write your picks to ${join(root, 'draft.txt')}, one per line: \`01 12:30-13:20 | opening words | why | hook line\`, the hook line copied from the transcript. Grade them in ${join(root, 'grades.json')}, then score them:
+   ${rv(`clip ${quoted(root)} score --spans @${quoted(join(root, 'draft.txt'))}`)}
+   Improve or drop the weak ones and score again. Then write the final list to ${join(root, 'picks.txt')}, in the same form. The page shows that file as cards with their scores. If it differs from the last draft you scored, score it too, with --spans @${quoted(join(root, 'picks.txt'))}.
 5. Ask for approval, with exactly this question, then wait:
    ${rv(`say ${quoted(root)} "ask: Make these N clips? | Yes, make them | Change something"`)}
    ${rv(`agent ${quoted(resolve(home))} --wait 600`)}
    Type both commands in full, one per call. Never put a command in a shell variable: zsh does not split it, so the question would never be sent. The first prints "Question sent"; if it does not, send it again.
    A yes may come with changes the person made on the page (moments left out, another hook line, other starts and ends): picks.txt already holds them. Do not rewrite it.
-   If they want changes, rewrite picks.txt as they asked and ask the same question again. Fetch only after a yes. This is the only question.
+   If they want changes, draft, grade and score again as in step 4, rewrite picks.txt as they asked and ask the same question again. Fetch only after a yes. This is the only question.
 6. ${rv(`say ${quoted(root)} "Cutting the clips"`)} then ${rv(`clip ${quoted(root)} fetch --into ${quoted(resolve(home))} --prefix ${quoted(group)} ${look} --spans @${quoted(join(root, 'picks.txt'))}`)}
    Each clip becomes its own ${short ? '9:16' : '16:9'} video in the videos folder (${group}-01 and so on) and appears inside this folder's page, already cut, framed, captioned and, if they wanted a hook, opening on its hook line${asked.template ? ` in the caption look "${asked.template}"` : ''}.
    If some clips failed, fetch prints which and why. Run the same fetch command once more: clips already made are kept and only the failed ones are tried again. If a clip fails twice, tell the person which and why, and go on with the rest.

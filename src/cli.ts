@@ -43,6 +43,7 @@ const HELP = `OpenVibeCut
   openvibecut brain <project-dir> [build|summary|find "words"|at T|decide --what W --why Y [--at T]] [--take FILE]   what was said and shown, with times; the decisions log
   openvibecut clip <work-dir> scan <url> [--lang en] [--clips 5] [--min 25] [--max 60]   read a long video's captions and replay curve (no video downloaded)
   openvibecut clip <work-dir> listen                hear the audio when the video has no captions
+  openvibecut clip <work-dir> score [--spans @draft.txt]   the virality score of each pick, from the agent's grades.json and the replay curve
   openvibecut clip <work-dir> fetch --spans "01 12:30-13:20 | opening words | why | hook line" (or @file) [--into <projects-dir> --prefix name]   download only those seconds into 9:16 projects
   openvibecut clip <clip-project> words             every sentence of a finished clip with its second, and the graphics in its style
   openvibecut clip <clip-project> edit              lay production/edit.json on the clip: cut, hook, highlights, graphics and B-roll, tied to spoken words
@@ -180,7 +181,13 @@ if (command === 'home') {
       const found = await clipper.scan(directory, link ?? '', values.lang, { clips: values.clips ? Number(values.clips) : undefined, least: values.min ? Number(values.min) : undefined, most: values.max ? Number(values.max) : undefined });
       console.log(`${found.title}, ${Math.round(found.duration / 60)} min. ${found.words.length ? `${found.words.length} words read` : 'no captions published: run clip listen'}; ${found.heat.length ? 'replay curve found' : 'no replay curve'}; ${found.chapters.length} chapters.${found.fit ? ` ${found.fit.room} stretches of ${found.fit.least}-${found.fit.most} s fit${found.fit.wanted === undefined ? '' : found.fit.room >= found.fit.wanted ? `, enough for the ${found.fit.wanted} asked` : `, SHORT of the ${found.fit.wanted} asked`}.` : ''}\nRead ${directory}/transcript.md and ${directory}/candidates.md.`);
     } else if (action === 'listen') console.log(`${await clipper.listen(directory)} words heard. Read ${directory}/transcript.md.`);
-    else if (action === 'fetch') {
+    else if (action === 'score') {
+      const { readFile } = await import('node:fs/promises');
+      const { scorePicks, scoresText } = await import('./server/virality.ts');
+      const text = values.spans ?? `@${resolve(directory, 'picks.txt')}`;
+      const picks = clipper.checkPicks(clipper.readPicks(text.startsWith('@') ? await readFile(resolve(text.slice(1)), 'utf8') : text));
+      console.log(scoresText(await scorePicks(directory, picks)));
+    } else if (action === 'fetch') {
       const { readFile } = await import('node:fs/promises');
       const text = values.spans ?? '';
       const { made, failed } = await clipper.fetchPicks(directory, clipper.readPicks(text.startsWith('@') ? await readFile(resolve(text.slice(1)), 'utf8') : text), (line) => console.error(line), 3, { into: values.into, prefix: values.prefix, ratio: values.ratio, style: values.style, template: values.template, brief: values.brief });
@@ -198,7 +205,7 @@ if (command === 'home') {
         console.log(`${done.length ? `Placed:\n${done.map((d) => `- ${d}`).join('\n')}` : 'Nothing placed.'}${missed.length ? `\nNot placed, or to settle:\n${missed.map((m) => `- ${m}`).join('\n')}` : ''}`);
         if (problem) { console.error(problem); process.exitCode = 1; }
       }
-    } else throw new Error('clip <dir> scan URL | listen | fetch --spans "01 12:30-13:20 | opening words | why | hook line" | words | edit');
+    } else throw new Error('clip <dir> scan URL | listen | score [--spans @draft.txt] | fetch --spans "01 12:30-13:20 | opening words | why | hook line" | words | edit');
   } catch (e) { console.error((e as Error).message); process.exit(1); }
 } else if (command === 'outline') {
   const { outline } = await import('./server/outline.ts');

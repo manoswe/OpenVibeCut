@@ -15,6 +15,7 @@ Add your footage and say what you want. Your agent cuts, captions, frames and an
 | | |
 | --- | --- |
 | **Understands first** | Your agent hears every take and measures every frame, sees a picture of every sentence, finds retakes and notes you left for the editor, then asks and plans with you before it edits. |
+| **Clips** | Turns a long video link into shorts. Each moment gets a virality score that shows its reasons: hook, hold, feeling, sharing, surprise and what viewers replayed. |
 | **Cuts** | Joins your clips and removes pauses, filler words and retakes, or cuts to your agent's paper edit on word edges, keeping the best take. B-roll moves with its words. Split, trim, delete or restore any shot. |
 | **Timeline** | Video, captions, graphics, camera, sound and music, each on its own track. |
 | **Captions** | Timed to every word: 67 styles and 21 animations. Fix any word, and set colour, font and spacing per caption. |

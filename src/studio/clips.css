@@ -96,6 +96,16 @@
 .moment__opens details { display: inline; } .moment__opens summary { display: inline; margin-left: 10px; color: var(--text); cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
 .moment__opens [role=radiogroup] { display: grid; gap: 2px; max-height: 260px; margin: 10px 0 4px -10px; overflow: auto; } .moment__opens [role=radio] { padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 14.5px; line-height: 1.45; text-align: left; cursor: pointer; }
 .moment__opens [role=radio]:hover { color: var(--text); } .moment__opens [role=radio][aria-checked=true] { background: var(--high); color: var(--text); }
+.virality { max-width: 72ch; font-size: 13px; }
+.virality summary { display: flex; align-items: baseline; gap: 8px; width: fit-content; color: var(--muted); cursor: pointer; list-style: none; } .virality summary::-webkit-details-marker { display: none; }
+.virality summary b { color: var(--text); font-size: 22px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .virality.old summary b { color: var(--faint); }
+.virality summary u { color: var(--text); text-underline-offset: 3px; }
+.virality ul { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; }
+.virality li { display: grid; grid-template-columns: 150px minmax(0, 1fr) 64px; align-items: center; gap: 4px 12px; }
+.virality li > i { height: 4px; overflow: hidden; border-radius: 2px; background: var(--high); } .virality li > i > i { display: block; height: 100%; background: var(--text); }
+.virality li > em { color: var(--muted); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
+.virality li > p { grid-column: 1 / -1; margin: 0; color: var(--muted); } .virality li > p span { color: var(--text); }
+.virality__note { margin: 14px 0 0; color: var(--muted); }
 .moment__why { margin: 0; max-width: 72ch; color: var(--muted); font-size: 13px; }
 .moment__trim { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 4px; color: var(--muted); } .moment__trim span { display: flex; align-items: center; gap: 6px; } .moment__trim .pill { height: 28px; color: var(--text); font-size: 12.5px; }
 .approve { position: sticky; bottom: 12px; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 24px; align-items: center; padding: 14px 16px; border-radius: var(--r-card); background: var(--raised); box-shadow: 0 10px 32px #0006; }

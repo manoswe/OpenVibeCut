@@ -17,6 +17,7 @@ Run as `node src/cli.ts <command>`. `<video>` is a project folder.
 | Command | Does |
 | --- | --- |
 | `clip <dir> scan URL`, `listen`, `fetch --spans` | Long video link to 9:16 clip projects: reads captions and replay curve, fetches only the picked seconds |
+| `clip <dir> score` | Virality score, 0 to 100, for each picked moment, from the agent's `grades.json` and the replay curve |
 | `clip <clip> words`, `clip <clip> edit` | Edit one clip: prints what is said with its times, then lays `production/edit.json` (hook, highlights, graphics, B-roll, framing), all tied to spoken words |
 | `cut <video>` | Joins talking clips; removes pauses, fillers and retakes |
 | `captions <video>` | Captions the speech (`--style`, `--set`, `--mark`) |

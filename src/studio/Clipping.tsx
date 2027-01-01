@@ -131,6 +131,16 @@ interface Line { start: number; end: number; text: string }
 const unstarred = (line = '') => line.replaceAll('*', '');
 type Edit = { off?: boolean; start?: number; end?: number; headline?: string };
 
+/** How likely a moment is to spread, next to the others from the same video, with what the number is made of. */
+function Virality({ score, changed }: { score: NonNullable<Pick['score']>; changed: boolean }) {
+  const old = changed || score.stale;
+  return <details className={`virality${old ? ' old' : ''}`}>
+    <summary><b>{score.total}</b><span>Virality score{old && ', from before this moment was changed'}</span><u>Why</u></summary>
+    <ul>{score.parts.map((p) => <li key={p.id}><span>{p.name}</span><i aria-hidden><i style={{ width: `${p.grade * 10}%` }} /></i><em>{p.grade} of 10</em><p>{p.why}{p.held && <>. <span>Held down: {p.held}.</span></>}</p></li>)}</ul>
+    <p className="virality__note">Compares the moments of this video. It is not a promise of views.</p>
+  </details>;
+}
+
 /** One moment to approve: in or out, the line that opens it, what is said in it, and where it starts and ends, moved a sentence at a time. */
 function Moment({ pick, edit, change, lines, folder, still }: { pick: Pick; edit: Edit; change(next: Edit): void; lines: Line[]; folder: ClippingCard; still?: string }) {
   const start = edit.start ?? pick.start, end = edit.end ?? pick.end, on = !edit.off;
@@ -155,6 +165,7 @@ function Moment({ pick, edit, change, lines, folder, still }: { pick: Pick; edit
           {[...(pick.headline && !offers.some((l) => l.text === unstarred(pick.headline)) ? [pick.headline] : []), ...offers.map((l) => l.text)].map((t, i) => <button type="button" role="radio" key={i} aria-checked={t === hook} onClick={() => change({ ...edit, headline: t })}>{unstarred(t)}</button>)}
           <button type="button" role="radio" aria-checked={!hook} onClick={() => change({ ...edit, headline: '' })}>No hook for this clip</button></div></details>}</p>}
       <p className="moment__meta">{clock(start)} to {clock(end)}, {Math.round(end - start)} s{watch && <> <a href={watch} target="_blank" rel="noreferrer">Watch</a></>}</p>
+      {pick.score && <Virality score={pick.score} changed={Math.abs(start - pick.start) > 0.05 || Math.abs(end - pick.end) > 0.05 || hook !== (pick.headline ?? '')} />}
       {inside.length ? <blockquote>{inside.map((l) => l.text).join(' ')}</blockquote> : pick.hook && <blockquote>{pick.hook}</blockquote>}
       {pick.why && <p className="moment__why">{pick.why}</p>}
       {on && lines.length > 0 && <div className="moment__trim">
@@ -174,6 +185,8 @@ function Moments({ folder, waiting, say, sent }: { folder: ClippingCard; waiting
   // New picks from the agent start clean: what was changed belonged to the old ones.
   const written = folder.picks.map((p) => `${p.id}${p.start}${p.end}${p.headline}`).join();
   useEffect(() => setEdits({}), [written]);
+  // Best first. Moments without a score keep the agent's order, after the others.
+  const ranked = [...folder.picks].sort((a, b) => (b.score?.total ?? -1) - (a.score?.total ?? -1));
   const kept = folder.picks.filter((p) => !edits[p.id]?.off);
   const total = kept.reduce((n, p) => n + (edits[p.id]?.end ?? p.end) - (edits[p.id]?.start ?? p.start), 0);
   const approve = () => {
@@ -183,7 +196,7 @@ function Moments({ folder, waiting, say, sent }: { folder: ClippingCard; waiting
   };
   return <>
     <ol className="moments" key={written}>
-      {folder.picks.map((p) => <Moment key={p.id} pick={p} edit={edits[p.id] ?? {}} change={(e) => setEdits((all) => ({ ...all, [p.id]: e }))} lines={lines} folder={folder} still={groundOf(folder)} />)}
+      {ranked.map((p) => <Moment key={p.id} pick={p} edit={edits[p.id] ?? {}} change={(e) => setEdits((all) => ({ ...all, [p.id]: e }))} lines={lines} folder={folder} still={groundOf(folder)} />)}
     </ol>
     {waiting && <div className="approve">
       <div className="approve__go"><p><b>{kept.length} of {folder.picks.length} moments</b> {total >= 90 ? `${Math.floor(total / 60)} min ${Math.round(total % 60)} s` : `${Math.round(total)} s`} in all</p>
@@ -318,7 +331,7 @@ export function ClippingView({ folder, clips, onBack, say }: { folder: ClippingC
           <LookFrame settings={folder.settings} still={`/api/poster/${p.name}?v=${Math.round(p.modified)}`} focus={p.focus} wide={wide} w={wide ? 320 : 240} hook={p.headline || pick?.headline || ''} spoken="">
             <span className="clipcard__time">{seconds(p.duration)}</span>
           </LookFrame>
-          <b>{p.headline || p.title}</b><small>{p.exporting ? `Exporting ${p.exporting.pct}%` : polishing ? 'Being edited' : 'Open to edit or export'}</small>
+          <b>{p.headline || p.title}</b><small>{p.exporting ? `Exporting ${p.exporting.pct}%` : polishing ? 'Being edited' : 'Open to edit or export'}{pick?.score && !pick.score.stale && `, virality ${pick.score.total}`}</small>
         </a>;
       })}
       {folder.picks.filter((p) => !byId.has(p.id)).map((p) => {

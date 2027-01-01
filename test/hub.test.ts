@@ -163,6 +163,9 @@ test('a long video is one folder on the homepage that holds its clips, takes the
     await writeFile(join(home, 'clips-1/picks.txt'), '01 2:10-2:58 | Hire late | why\n02 9:40-10:35 | One metric | why\n03 21:05-21:50 | Almost shut | why\n');
     const staged = (await overview()).clippings[0];
     assert.deepEqual([staged.picks.length, staged.picks[0].hook, staged.duration, staged.stage], [3, 'Hire late', 3000, 'cutting']);
+    // Scores reach the page beside their moments; unscored moments simply have none.
+    await writeFile(join(home, 'clips-1/scores.json'), JSON.stringify([{ id: '01', start: 130, end: 178, total: 71, parts: [] }]));
+    assert.deepEqual((await overview()).clippings[0].picks.map((p: { score?: unknown }) => p.score), [{ total: 71, parts: [] }, undefined, undefined]);
     // A yes from the page may drop a moment and change another; the list the clips are cut from follows.
     assert.equal((await send({ action: 'clipping-approve', name: 'clips-1', picks: [] })).status, 400);
     assert.equal((await send({ action: 'clipping-approve', name: 'clips-1', picks: [{ id: '01' }, { id: '03', end: 1330, headline: 'We almost | shut' }] })).status, 200);
